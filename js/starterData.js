@@ -62,7 +62,7 @@
           y: 240,
           currentLevel: 1,
           visibility: 'visible',
-          prerequisites: ['char-level'],
+          prerequisites: [{ nodeId: 'char-level', minLevel: 1 }],
           prerequisiteMode: 'all',
           exclusiveWith: [],
           levels: [
@@ -95,7 +95,7 @@
           y: 240,
           currentLevel: 0,
           visibility: 'visible',
-          prerequisites: ['char-level'],
+          prerequisites: [{ nodeId: 'char-level', minLevel: 1 }],
           prerequisiteMode: 'all',
           exclusiveWith: [],
           levels: [
@@ -130,7 +130,7 @@
           y: 240,
           currentLevel: 0,
           visibility: 'visible',
-          prerequisites: ['char-level'],
+          prerequisites: [{ nodeId: 'char-level', minLevel: 1 }],
           prerequisiteMode: 'all',
           exclusiveWith: [],
           levels: [
@@ -158,7 +158,7 @@
           y: 440,
           currentLevel: 0,
           visibility: 'visible',
-          prerequisites: ['healing-potions'],
+          prerequisites: [{ nodeId: 'healing-potions', minLevel: 1 }],
           prerequisiteMode: 'all',
           exclusiveWith: [],
           levels: [
@@ -187,7 +187,7 @@
           currentLevel: 0,
           visibility: 'visible',
           prerequisites: [
-            'healing-potions',
+            { nodeId: 'healing-potions', minLevel: 1 },
             { nodeId: 'arms-cache', minLevel: 2 },
           ],
           prerequisiteMode: 'all',
@@ -219,7 +219,7 @@
           visibility: 'visible',
           prerequisites: [
             { nodeId: 'arms-cache', minLevel: 2 },
-            'scout-network',
+            { nodeId: 'scout-network', minLevel: 1 },
           ],
           prerequisiteMode: 'all',
           exclusiveWith: ['oath-vanguard'],
@@ -248,7 +248,7 @@
           y: 440,
           currentLevel: 0,
           visibility: 'visible',
-          prerequisites: ['scout-network'],
+          prerequisites: [{ nodeId: 'scout-network', minLevel: 1 }],
           prerequisiteMode: 'all',
           exclusiveWith: [],
           levels: [
@@ -275,7 +275,10 @@
           y: 640,
           currentLevel: 0,
           visibility: 'mystery',
-          prerequisites: ['oath-vanguard', 'oath-reaper'],
+          prerequisites: [
+            { nodeId: 'oath-vanguard', minLevel: 1 },
+            { nodeId: 'oath-reaper', minLevel: 1 },
+          ],
           prerequisiteMode: 'any',
           exclusiveWith: [],
           levels: [

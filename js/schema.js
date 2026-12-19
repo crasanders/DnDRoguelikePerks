@@ -289,9 +289,17 @@
           y: n.y,
           currentLevel: n.currentLevel,
           visibility: n.visibility,
-          prerequisites: n.prerequisites.map((p) =>
-            p.minLevel === 1 ? p.nodeId : { nodeId: p.nodeId, minLevel: p.minLevel }
-          ),
+          prerequisites: (n.prerequisites || [])
+            .map((p) => {
+              if (typeof p === 'string' && p.trim()) return p.trim();
+              if (p && typeof p === 'object' && typeof p.nodeId === 'string' && p.nodeId.trim()) {
+                const min = p.minLevel === undefined ? 1 : Number(p.minLevel);
+                if (!Number.isFinite(min) || min < 1) return null;
+                return min === 1 ? p.nodeId.trim() : { nodeId: p.nodeId.trim(), minLevel: Math.floor(min) };
+              }
+              return null;
+            })
+            .filter(Boolean),
           prerequisiteMode: n.prerequisiteMode,
           exclusiveWith: n.exclusiveWith,
           levels: n.levels,

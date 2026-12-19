@@ -62,7 +62,8 @@
       } catch (err) {
         console.warn('Failed to parse local skill tree state; using starter data.', err);
       }
-      const starter = ST.createStarterData();
+      const starterCheck = ST.Schema.validateAndNormalize(ST.createStarterData());
+      const starter = starterCheck.valid ? starterCheck.data : ST.createStarterData();
       try {
         global.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(starter));
       } catch (_) {}
@@ -101,7 +102,8 @@
                 }
               } else {
                 needsRemoteSeed = true;
-                onData(ST.createStarterData());
+                const starterCheck = ST.Schema.validateAndNormalize(ST.createStarterData());
+                onData(starterCheck.valid ? starterCheck.data : ST.createStarterData());
               }
               onStatus({
                 mode: 'firebase',

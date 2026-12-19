@@ -29,6 +29,18 @@
     return map;
   }
 
+  function normalizePrereq(p) {
+    if (typeof p === 'string' && p.trim()) {
+      return { nodeId: p.trim(), minLevel: 1 };
+    }
+    if (p && typeof p === 'object' && typeof p.nodeId === 'string' && p.nodeId.trim()) {
+      const min = p.minLevel === undefined ? 1 : Number(p.minLevel);
+      if (!Number.isFinite(min) || min < 1) return null;
+      return { nodeId: p.nodeId.trim(), minLevel: Math.floor(min) };
+    }
+    return null;
+  }
+
   /**
    * Evaluates every node's computed status, unlock reasons, affordability,
    * mutual exclusions, and visibility for the current viewer (DM vs Player).
@@ -49,18 +61,21 @@
       const nextCost = nextLevel ? nextLevel.cost : null;
 
       // Evaluate prerequisites
-      const prereqDetails = (node.prerequisites || []).map((p) => {
-        const parent = nodeMap.get(p.nodeId);
-        const parentLevel = parent ? parent.currentLevel || 0 : 0;
-        const met = parentLevel >= p.minLevel;
-        return {
-          nodeId: p.nodeId,
-          parentName: parent ? parent.name : p.nodeId,
-          minLevel: p.minLevel,
-          parentLevel,
-          met,
-        };
-      });
+      const prereqDetails = (node.prerequisites || [])
+        .map(normalizePrereq)
+        .filter((p) => p && nodeMap.has(p.nodeId))
+        .map((p) => {
+          const parent = nodeMap.get(p.nodeId);
+          const parentLevel = parent ? parent.currentLevel || 0 : 0;
+          const met = parentLevel >= p.minLevel;
+          return {
+            nodeId: p.nodeId,
+            parentName: parent ? parent.name : p.nodeId,
+            minLevel: p.minLevel,
+            parentLevel,
+            met,
+          };
+        });
 
       let prereqsMet = true;
       if (prereqDetails.length > 0) {
@@ -137,28 +152,31 @@
       const childEval = evaluatedMap.get(node.id);
       if (childEval.isHiddenForViewer) return;
 
-      (node.prerequisites || []).forEach((p) => {
-        const parentEval = evaluatedMap.get(p.nodeId);
-        if (!parentEval || parentEval.isHiddenForViewer) return;
+      (node.prerequisites || [])
+        .map(normalizePrereq)
+        .filter(Boolean)
+        .forEach((p) => {
+          const parentEval = evaluatedMap.get(p.nodeId);
+          if (!parentEval || parentEval.isHiddenForViewer) return;
 
-        const parentMet = parentEval.currentLevel >= p.minLevel;
-        let edgeState = 'locked';
-        if (childEval.isExcluded) {
-          edgeState = 'excluded';
-        } else if (parentMet && childEval.currentLevel > 0) {
-          edgeState = 'purchased';
-        } else if (parentMet) {
-          edgeState = 'unlocked';
-        }
+          const parentMet = parentEval.currentLevel >= p.minLevel;
+          let edgeState = 'locked';
+          if (childEval.isExcluded) {
+            edgeState = 'excluded';
+          } else if (parentMet && childEval.currentLevel > 0) {
+            edgeState = 'purchased';
+          } else if (parentMet) {
+            edgeState = 'unlocked';
+          }
 
-        edges.push({
-          fromId: p.nodeId,
-          toId: node.id,
-          minLevel: p.minLevel,
-          mode: node.prerequisiteMode || 'all',
-          state: edgeState,
+          edges.push({
+            fromId: p.nodeId,
+            toId: node.id,
+            minLevel: p.minLevel,
+            mode: node.prerequisiteMode || 'all',
+            state: edgeState,
+          });
         });
-      });
     });
 
     // Build deduplicated mutual-exclusion visual links

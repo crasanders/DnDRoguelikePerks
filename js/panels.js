@@ -68,15 +68,18 @@
 
     // Prerequisites block
     let prereqHtml = '';
-    if (ev.prereqDetails.length > 0) {
+    const validPrereqs = (ev.prereqDetails || []).filter(
+      (p) => p && p.nodeId && Number.isFinite(p.minLevel) && p.minLevel >= 1
+    );
+    if (validPrereqs.length > 0) {
       const modeLabel =
-        ev.prereqDetails.length > 1
+        validPrereqs.length > 1
           ? node.prerequisiteMode === 'any'
             ? 'Requires ANY of'
             : 'Requires ALL of'
           : 'Requires';
 
-      const chips = ev.prereqDetails
+      const chips = validPrereqs
         .map((p) => {
           const parentEval = evalResult.evaluatedMap.get(p.nodeId);
           const parentName =

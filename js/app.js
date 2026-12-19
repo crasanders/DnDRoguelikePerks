@@ -233,7 +233,7 @@
         const vis = actionBtn.getAttribute('data-visibility');
         const res = ST.Engine.setNodeVisibility(state, nodeId, vis);
         if (res.ok) {
-          commitState(res.state, { toast: `Visibility set to ${vis}` });
+          commitState(res.state, { silent: true });
         }
       }
     });
@@ -495,7 +495,10 @@
       jsonModalEl.classList.add('hidden');
     }
 
-    document.getElementById('dm-json-btn').addEventListener('click', openJsonModal);
+    const dmJsonBtn = document.getElementById('dm-json-btn');
+    if (dmJsonBtn) {
+      dmJsonBtn.addEventListener('click', openJsonModal);
+    }
     document.getElementById('json-modal-close').addEventListener('click', closeJsonModal);
     document.getElementById('json-modal-cancel').addEventListener('click', closeJsonModal);
 
