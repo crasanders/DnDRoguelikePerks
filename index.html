@@ -26,10 +26,6 @@
           <h1 id="campaign-title" class="campaign-title">Party Skill Tree</h1>
           <div id="campaign-subtitle" class="campaign-subtitle"></div>
         </div>
-        <div id="sync-badge" class="sync-badge">
-          <span class="sync-dot"></span>
-          <span id="sync-label">Loading...</span>
-        </div>
       </div>
 
       <div class="topbar-center">
@@ -40,13 +36,8 @@
               <path d="M18.09 10.37A6 6 0 1 1 10.34 18"/>
               <path d="M7 6h1v4"/>
             </svg>
-            <span class="gold-metric-label">Available</span>
+            <span class="gold-metric-label">Gold</span>
             <span id="available-gold" class="gold-metric-value">0 gp</span>
-          </div>
-          <div class="gold-divider"></div>
-          <div class="gold-metric gold-metric--spent">
-            <span class="gold-metric-label">Spent</span>
-            <span id="spent-gold" class="gold-metric-value">0 gp</span>
           </div>
         </div>
 
@@ -57,15 +48,8 @@
         <!-- DM Gold Popover -->
         <div id="gold-popover" class="popover hidden">
           <div class="popover-title">Adjust Party Gold</div>
-          <div class="quick-gold-grid">
-            <button type="button" class="quick-gold-btn" data-gold-delta="50">+50</button>
-            <button type="button" class="quick-gold-btn" data-gold-delta="100">+100</button>
-            <button type="button" class="quick-gold-btn" data-gold-delta="250">+250</button>
-            <button type="button" class="quick-gold-btn" data-gold-delta="500">+500</button>
-          </div>
           <div class="gold-custom-stack">
             <input id="gold-custom-amount" type="number" class="field-input" placeholder="Amount (e.g. 150)" min="0" />
-            <input id="gold-custom-note" type="text" class="field-input" placeholder="Optional note (e.g. Boss hoard)" />
             <div class="gold-action-row">
               <button id="gold-add-btn" type="button" class="btn btn--sm">+ Add</button>
               <button id="gold-sub-btn" type="button" class="btn btn--sm">- Sub</button>

@@ -21,10 +21,7 @@
     // DOM refs
     const campaignTitleEl = document.getElementById('campaign-title');
     const campaignSubtitleEl = document.getElementById('campaign-subtitle');
-    const syncBadgeEl = document.getElementById('sync-badge');
-    const syncLabelEl = document.getElementById('sync-label');
     const availableGoldEl = document.getElementById('available-gold');
-    const spentGoldEl = document.getElementById('spent-gold');
     const perksCountEl = document.getElementById('perks-count');
     const dmGoldBtn = document.getElementById('dm-gold-btn');
     const dmUnlockBtn = document.getElementById('dm-unlock-btn');
@@ -198,7 +195,6 @@
       campaignSubtitleEl.classList.toggle('hidden', !state.subtitle);
 
       availableGoldEl.textContent = `${state.availableGold.toLocaleString()} ${currency}`;
-      spentGoldEl.textContent = `${state.spentGold.toLocaleString()} ${currency}`;
       perksCountEl.textContent = String(evalResult.stats.unlockedNodesCount);
 
       dmUnlockBtn.classList.toggle('hidden', isElevated);
@@ -360,35 +356,18 @@
 
     // Gold Popover (DM & Admin)
     const goldAmountInput = document.getElementById('gold-custom-amount');
-    const goldNoteInput = document.getElementById('gold-custom-note');
 
     dmGoldBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       goldPopoverEl.classList.toggle('hidden');
       if (!goldPopoverEl.classList.contains('hidden')) {
         goldAmountInput.value = '';
-        goldNoteInput.value = '';
         goldAmountInput.focus();
       }
     });
 
     goldPopoverEl.addEventListener('click', (e) => {
       e.stopPropagation();
-      const quickBtn = e.target.closest('[data-gold-delta]');
-      if (quickBtn && canManageSession() && state) {
-        const delta = Number(quickBtn.getAttribute('data-gold-delta'));
-        const res = ST.Engine.adjustGold(state, {
-          mode: 'delta',
-          amount: delta,
-          note: goldNoteInput.value,
-        });
-        if (res.ok) {
-          goldNoteInput.value = '';
-          commitSessionState(res.state, {
-            toast: `Gold ${delta >= 0 ? '+' : ''}${delta.toLocaleString()} ${state.currencyName}`,
-          });
-        }
-      }
     });
 
     document.getElementById('gold-add-btn').addEventListener('click', () => {
@@ -397,11 +376,9 @@
       const res = ST.Engine.adjustGold(state, {
         mode: 'delta',
         amount: Math.abs(val),
-        note: goldNoteInput.value,
       });
       if (res.ok) {
         goldAmountInput.value = '';
-        goldNoteInput.value = '';
         commitSessionState(res.state, {
           toast: `Added ${Math.abs(val).toLocaleString()} ${state.currencyName}`,
         });
@@ -414,11 +391,9 @@
       const res = ST.Engine.adjustGold(state, {
         mode: 'delta',
         amount: -Math.abs(val),
-        note: goldNoteInput.value,
       });
       if (res.ok) {
         goldAmountInput.value = '';
-        goldNoteInput.value = '';
         commitSessionState(res.state, {
           toast: `Removed ${Math.abs(val).toLocaleString()} ${state.currencyName}`,
         });
@@ -431,11 +406,9 @@
       const res = ST.Engine.adjustGold(state, {
         mode: 'set',
         amount: val,
-        note: goldNoteInput.value,
       });
       if (res.ok) {
         goldAmountInput.value = '';
-        goldNoteInput.value = '';
         goldPopoverEl.classList.add('hidden');
         commitSessionState(res.state, {
           toast: `Available gold set to ${val.toLocaleString()} ${state.currencyName}`,
@@ -807,12 +780,8 @@
         renderAll();
       },
       (status) => {
-        syncLabelEl.textContent = status.label || 'Connected';
-        syncBadgeEl.className = `sync-badge sync-badge--${
-          status.error ? 'error' : status.mode === 'firebase' ? 'live' : 'local'
-        }`;
-        if (status.error) {
-          syncBadgeEl.title = status.error;
+        if (status && status.error) {
+          console.warn('Sync status:', status.error);
         }
         renderAll();
       }

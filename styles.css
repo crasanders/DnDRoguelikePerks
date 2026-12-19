@@ -126,40 +126,6 @@ textarea {
   text-overflow: ellipsis;
 }
 
-.sync-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.sync-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-muted);
-}
-
-.sync-badge--live .sync-dot {
-  background: var(--emerald);
-  box-shadow: 0 0 8px var(--emerald);
-}
-
-.sync-badge--local .sync-dot {
-  background: var(--amber);
-}
-
-.sync-badge--error .sync-dot {
-  background: var(--rose);
-}
-
 /* Center Gold Pill */
 .topbar-center {
   position: relative;
@@ -397,7 +363,7 @@ textarea {
   top: calc(100% + 10px);
   left: 50%;
   transform: translateX(-50%);
-  width: 300px;
+  width: 248px;
   padding: 14px;
   border-radius: 12px;
   background: var(--bg-elevated);
@@ -413,30 +379,6 @@ textarea {
   margin-bottom: 10px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-}
-
-.quick-gold-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.quick-gold-btn {
-  height: 30px;
-  border-radius: 7px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--emerald);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.quick-gold-btn:hover {
-  background: var(--emerald-soft);
-  border-color: var(--emerald-ring);
 }
 
 .field-input {
