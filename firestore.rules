@@ -1,0 +1,37 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Private DM passphrase document.
+    // Create this once manually in Firebase Console:
+    //   Collection: secrets
+    //   Document ID: dm
+    //   Field: passphrase (string) = "your-secret-dm-passphrase"
+    match /secrets/dm {
+      allow read, write: if false;
+    }
+
+    // 2. Passphrase verification gate (write-only, never readable by clients).
+    match /secrets/auth {
+      allow read: if false;
+      allow write: if request.resource.data.passphrase is string
+        && request.resource.data.updatedAt is number
+        && request.resource.data.passphrase == get(/databases/$(database)/documents/secrets/dm).data.passphrase;
+    }
+
+    // 3. Public view-only skill tree for players.
+    // Writes require a matching batched write to secrets/auth with a strictly newer timestamp.
+    match /campaigns/{campaignId} {
+      allow read: if true;
+      allow write: if request.resource.data.updatedAt is number
+        && (resource == null || request.resource.data.updatedAt > resource.data.updatedAt)
+        && getAfter(/databases/$(database)/documents/secrets/auth).data.passphrase == get(/databases/$(database)/documents/secrets/dm).data.passphrase
+        && getAfter(/databases/$(database)/documents/secrets/auth).data.updatedAt == request.resource.data.updatedAt;
+    }
+
+    // Deny all other collections by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
