@@ -1,22 +1,28 @@
 # D&D Roguelite Party Skill Tree
 
-A clean, minimal dark-mode skill tree web app for D&D roguelite campaigns. Players get a public, view-only interactive canvas that updates in real time whenever the DM adjusts gold, unlocks upgrades, drags nodes, or edits the tree JSON.
+A clean, minimal dark-mode skill tree web app for D&D roguelite campaigns. Players get a public, view-only interactive canvas that updates in real time whenever the DM adjusts gold, unlocks upgrades, or toggles visibility—while campaign setup (JSON editing and grid positioning) is isolated behind a signed-in **Admin Mode**.
 
-No Node.js, build step, or server is required—it works immediately by opening `index.html` locally and deploys directly to **GitHub Pages** with **Firebase Firestore** for instant live sync.
+No Node.js, build step, or server is required—it works immediately by opening `index.html` locally and deploys directly to **GitHub Pages** with **Firebase Firestore + Firebase Auth** for instant live sync.
+
+---
+
+## Roles & Modes
+
+| Role | How to Access | Capabilities |
+| :--- | :--- | :--- |
+| **Player** | Default public URL | View-only tree, inspect all upgrade levels & costs, view Active Perks and History. |
+| **DM Mode** *(Session use)* | Click **DM** in the top bar & enter passphrase | Purchase upgrades (auto gold accounting), Grant Free, Undo Lv, adjust party gold (`± Gold`), toggle node Player Visibility (`Visible` / `Mystery` / `Hidden`), and preview `Player View`. Cannot edit JSON or drag nodes. |
+| **Admin Mode** *(Campaign setup)* | Append `#admin` to the URL (e.g. `index.html#admin`) & sign in with Email + Password | All DM controls **plus** **Edit JSON** (live schema validation, `.json` import/export, reset starter) and **drag-to-move nodes** on the canvas grid. Stays signed in across refreshes until you click **Sign Out**. |
 
 ---
 
 ## Quick Start (Local Mode)
 
 1. Open [index.html](./index.html) directly in your browser.
-2. Explore the starter D&D Roguelite skill tree (pan by dragging, zoom with the scroll wheel, press `F` to fit).
-3. Click **DM** in the top-right corner and enter the default local passphrase: `dm` (configurable in [config.js](./config.js)).
-4. In DM mode you can:
-   - Click any node and press **Purchase Level** (automatically deducts Available Gold and adds to Spent Gold), **Grant Free**, **Undo**, or toggle **Player Visibility** (`Visible` / `Mystery` / `Hidden`).
-   - Drag nodes directly on the canvas to reposition them on the snap grid (hold `Alt` for free placement).
-   - Click **± Gold** to quickly award loot or set the party treasury.
-   - Click **Edit JSON** to modify upgrades, costs, levels, prerequisites, or import/export `.json` backups.
-   - Click **Player View** to preview exactly what your party sees.
+2. **DM Mode (session testing):** Click **DM** in the top-right corner and enter the default local passphrase: `dm` (configurable in [config.js](./config.js)).
+3. **Admin Mode (setup testing):** Add `#admin` to the end of the browser URL (`.../index.html#admin`) and sign in with the default local credentials from [config.js](./config.js):
+   - Email: `admin@local`
+   - Password: `admin`
 
 ---
 
@@ -24,13 +30,24 @@ No Node.js, build step, or server is required—it works immediately by opening 
 
 ### Step 1: Create a Free Firebase Project (Spark Tier — No Credit Card)
 1. Go to the [Firebase Console](https://console.firebase.google.com/) and click **Add project**.
-2. In the left sidebar, go to **Build → Firestore Database → Create database** (choose any region near you, start in **Production mode**).
-3. Under **Firestore Database → Rules**, replace the rules with the contents of [firestore.rules](./firestore.rules) and click **Publish**.
-4. Under **Firestore Database → Data**, click **Start collection**:
-   - Collection ID: `secrets`
-   - Document ID: `dm`
-   - Field name: `passphrase` | Type: `string` | Value: *choose your secret DM passphrase*
+2. **Enable Admin Authentication:**
+   - Go to **Build → Authentication → Get started → Sign-in method → Email/Password** → toggle **Enable** (leave "Email link" off) and **Save**.
+   - Under **Authentication → Users**, click **Add user** and create your single Admin email & password.
+3. **Create Firestore Database:**
+   - Go to **Build → Firestore Database → Create database** (choose a region near you, start in **Production mode**).
+   - Under **Firestore Database → Rules**, paste the contents of [firestore.rules](./firestore.rules) and click **Publish**.
+4. **Create the `secrets/dm` Document:**
+   - Under **Firestore Database → Data**, click **Start collection**:
+     - Collection ID: `secrets`
+     - Document ID: `dm`
+     - Field 1: `passphrase` (`string`) = *your DM session passphrase*
+     - Field 2: `adminEmail` (`string`) = *the exact Admin email you created in step 2*
    - Click **Save**.
+
+> **How security works:** [firestore.rules](./firestore.rules) enforces a 2-document split server-side:
+> - `campaigns/main` stores tree definitions, costs, and coordinates (**Admin sign-in required** to write).
+> - `campaigns/main/state/session` stores live gold, unlocked ranks, node visibility, and history (**Admin sign-in OR valid DM passphrase** allowed to write).
+> Both documents are merged seamlessly in the app and in **Edit JSON**.
 
 ### Step 2: Connect Your Web App Config
 1. In Firebase Console, open **Project Settings** (gear icon) → **Your apps** → click the web icon (`</>`), register a nickname, and copy the `firebaseConfig` object.
@@ -47,23 +64,26 @@ No Node.js, build step, or server is required—it works immediately by opening 
      },
      campaignId: 'main',
      localDmPassphrase: 'dm',
+     localAdmin: {
+       email: 'admin@local',
+       password: 'admin',
+     },
    };
    ```
-   *(Firebase web config keys are safe to commit publicly—write access is protected server-side by `firestore.rules` and your private `secrets/dm` passphrase.)*
+   *(Firebase web config keys are public by design—writes are protected server-side by `firestore.rules`, Firebase Auth, and your private `secrets/dm` document.)*
 
 ### Step 3: Publish to GitHub Pages
 1. Push this repository to GitHub.
 2. In your GitHub repository, go to **Settings → Pages**.
 3. Under **Build and deployment**, select **Deploy from a branch**, choose `main` and `/ (root)`, then click **Save**.
-4. Open your live GitHub Pages URL (`https://<your-username>.github.io/<repo-name>/`).
-5. Click **DM**, enter your Firestore passphrase, and click **Publish Starter Tree** (or paste your own JSON in **Edit JSON**).
-6. Share that same URL in your Roll20 chat or handout—your players get a read-only view that updates live without refreshing!
+4. Open your live GitHub Pages URL with `#admin` appended (`https://<your-username>.github.io/<repo-name>/#admin`), sign in with your Admin account, and click **Publish Starter Tree** (or paste your custom JSON in **Edit JSON**).
+5. Share the plain URL (without `#admin`) in your Roll20 chat or handout—players get a view-only tree that updates live without refreshing!
 
 ---
 
 ## JSON Schema Reference
 
-Click **Edit JSON** in DM mode to edit the entire campaign live with instant validation.
+Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign live with instant validation.
 
 ```json
 {
@@ -80,13 +100,13 @@ Click **Edit JSON** in DM mode to edit the entire campaign live with instant val
       "icon": "shield",
       "category": "Doctrine",
       "description": "A permanent martial commitment to resilience.",
-      "x": 320,
+      "x": 280,
       "y": 440,
       "currentLevel": 0,
       "visibility": "visible",
       "prerequisites": [
-        "arms-cache",
-        { "nodeId": "char-level", "minLevel": 2 }
+        "healing-potions",
+        { "nodeId": "arms-cache", "minLevel": 2 }
       ],
       "prerequisiteMode": "all",
       "exclusiveWith": ["oath-reaper"],
@@ -112,7 +132,7 @@ Click **Edit JSON** in DM mode to edit the entire campaign live with instant val
 | `icon` | No | `"sparkles"` | Built-in SVG icon key (see **Icons** button in JSON editor), any emoji (`"🧪"`), or an image URL. |
 | `category` | No | `""` | Short category label shown in the detail drawer. |
 | `description` | No | `""` | Overview text displayed above the level list. |
-| `x`, `y` | No | auto | Canvas coordinates in pixels (auto-updated when dragging in DM mode). |
+| `x`, `y` | No | auto | Canvas coordinates in pixels (auto-updated when dragging in Admin mode). |
 | `currentLevel` | No | `0` | Currently purchased rank (`0` to `levels.length`). |
 | `visibility` | No | `"visible"` | `"visible"`, `"mystery"` (shown as `???` to players until prerequisites are met), or `"hidden"` (invisible to players until revealed). |
 | `prerequisites` | No | `[]` | Array of parent IDs (`"char-level"`) or `{ "nodeId": "char-level", "minLevel": 2 }`. |
@@ -123,4 +143,4 @@ Click **Edit JSON** in DM mode to edit the entire campaign live with instant val
 - `F` — Fit skill tree to screen
 - `+` / `-` — Zoom in / out
 - `Esc` — Close open drawer or modal
-- Hold `Alt` while dragging a node in DM mode — Temporarily disable grid snapping
+- Hold `Alt` while dragging a node in Admin mode — Temporarily disable grid snapping

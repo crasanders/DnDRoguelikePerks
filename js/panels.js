@@ -49,7 +49,8 @@
   }
 
   function renderNodeDetailDrawer(container, state, evalResult, nodeId, options) {
-    const isDmEdit = Boolean(options && options.isDmEdit);
+    const canManageSession = Boolean(options && options.canManageSession);
+    const canEditStructure = Boolean(options && options.canEditStructure);
     const ev = evalResult.evaluatedMap.get(nodeId);
     if (!ev) {
       container.innerHTML = '';
@@ -216,9 +217,9 @@
       `;
     }
 
-    // DM Actions Panel
+    // DM / Admin Actions Panel
     let dmFooterHtml = '';
-    if (isDmEdit) {
+    if (canManageSession) {
       const nextRank = ev.currentLevel + 1;
       const canBuy = ev.canPurchaseNext;
       const hasNext = Boolean(ev.nextLevel);
@@ -248,8 +249,8 @@
       dmFooterHtml = `
         <div class="dm-action-box">
           <div class="dm-action-header">
-            <span>DM Controls</span>
-            <span class="dm-coords-chip">(${node.x}, ${node.y})</span>
+            <span>${canEditStructure ? 'Admin &amp; DM Controls' : 'DM Controls'}</span>
+            ${canEditStructure ? `<span class="dm-coords-chip">(${node.x}, ${node.y})</span>` : ''}
           </div>
 
           ${

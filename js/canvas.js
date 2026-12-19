@@ -35,7 +35,8 @@
     let currentEval = null;
     let selectedNodeId = null;
     let hoveredNodeId = null;
-    let isDmEdit = false;
+    let isDmView = false;
+    let canDragNodes = false;
 
     // Pan state
     let isPanning = false;
@@ -313,11 +314,11 @@
 
         const statusClass = isMystery ? 'node--mystery' : `node--${ev.status}`;
         const dmHiddenClass =
-          isDmEdit && ev.rawVisibility === 'hidden' && ev.currentLevel === 0
+          isDmView && ev.rawVisibility === 'hidden' && ev.currentLevel === 0
             ? 'node--dm-hidden'
             : '';
         const dmMysteryClass =
-          isDmEdit && ev.rawVisibility === 'mystery' && ev.currentLevel === 0
+          isDmView && ev.rawVisibility === 'mystery' && ev.currentLevel === 0
             ? 'node--dm-mystery'
             : '';
 
@@ -328,7 +329,7 @@
           dmMysteryClass,
           isSelected ? 'is-selected' : '',
           isDragging ? 'is-dragging' : '',
-          isDmEdit ? 'is-draggable' : '',
+          canDragNodes ? 'is-draggable' : '',
         ]
           .filter(Boolean)
           .join(' ');
@@ -372,9 +373,9 @@
           segments.push(`<span class="node-seg ${filled ? 'is-filled' : ''}"></span>`);
         }
 
-        // DM visibility pill
+        // DM / Admin visibility pill
         let dmTag = '';
-        if (isDmEdit && ev.rawVisibility !== 'visible' && ev.currentLevel === 0) {
+        if (isDmView && ev.rawVisibility !== 'visible' && ev.currentLevel === 0) {
           dmTag = `<span class="node-dm-vis">${
             ev.rawVisibility === 'hidden' ? 'HIDDEN' : 'MYSTERY'
           }</span>`;
@@ -418,7 +419,8 @@
       currentEval = evalResult;
       if (opts) {
         if ('selectedNodeId' in opts) selectedNodeId = opts.selectedNodeId;
-        if ('isDmEdit' in opts) isDmEdit = Boolean(opts.isDmEdit);
+        if ('isDmView' in opts) isDmView = Boolean(opts.isDmView);
+        if ('canDragNodes' in opts) canDragNodes = Boolean(opts.canDragNodes);
       }
       renderEdges();
       renderNodes();
@@ -441,7 +443,7 @@
       const nodeEl = e.target.closest('.skill-node');
       if (nodeEl) {
         const nodeId = nodeEl.getAttribute('data-node-id');
-        if (isDmEdit && currentState) {
+        if (canDragNodes && currentState) {
           const node = currentState.nodes.find((n) => n.id === nodeId);
           if (node) {
             draggingNodeId = nodeId;
@@ -555,9 +557,9 @@
     viewport.addEventListener('pointerup', endPointer);
     viewport.addEventListener('pointercancel', endPointer);
 
-    // Click handler for non-DM clicks (and keyboard Enter/Space)
+    // Click handler when dragging is disabled (and keyboard Enter/Space)
     nodesLayer.addEventListener('click', (e) => {
-      if (isDmEdit) return; // Handled on pointerup to distinguish click vs drag
+      if (canDragNodes) return; // Handled on pointerup to distinguish click vs drag
       const nodeEl = e.target.closest('.skill-node');
       if (!nodeEl) return;
       const nodeId = nodeEl.getAttribute('data-node-id');

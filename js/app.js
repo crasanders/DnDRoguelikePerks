@@ -11,6 +11,8 @@
     let evalResult = null;
     let isDmUnlocked = false;
     let dmPassphrase = '';
+    let isAdminSignedIn = false;
+    let adminEmail = '';
     let previewAsPlayer = false;
     let activeDrawer = null; // null | { type: 'node', nodeId } | { type: 'perks' } | { type: 'history' }
     let didInitialFit = false;
@@ -27,7 +29,10 @@
     const dmGoldBtn = document.getElementById('dm-gold-btn');
     const dmUnlockBtn = document.getElementById('dm-unlock-btn');
     const dmToolbarEl = document.getElementById('dm-toolbar');
+    const roleBadgeEl = document.getElementById('role-badge');
+    const dmJsonBtn = document.getElementById('dm-json-btn');
     const dmPreviewBtn = document.getElementById('dm-preview-btn');
+    const dmLockBtn = document.getElementById('dm-lock-btn');
     const dmPreviewBanner = document.getElementById('preview-banner');
     const dmSeedBanner = document.getElementById('seed-banner');
     const drawerEl = document.getElementById('side-drawer');
@@ -35,13 +40,22 @@
     const legendPopoverEl = document.getElementById('legend-popover');
     const toastContainerEl = document.getElementById('toast-container');
 
-    // Modals
+    // DM Modal
     const dmModalEl = document.getElementById('dm-modal');
     const dmPassInput = document.getElementById('dm-passphrase-input');
     const dmPassError = document.getElementById('dm-passphrase-error');
     const dmPassHint = document.getElementById('dm-passphrase-hint');
     const dmPassSubmit = document.getElementById('dm-passphrase-submit');
 
+    // Admin Modal
+    const adminModalEl = document.getElementById('admin-modal');
+    const adminEmailInput = document.getElementById('admin-email-input');
+    const adminPassInput = document.getElementById('admin-password-input');
+    const adminSignInError = document.getElementById('admin-signin-error');
+    const adminSignInHint = document.getElementById('admin-signin-hint');
+    const adminSignInSubmit = document.getElementById('admin-signin-submit');
+
+    // JSON Editor Modal
     const jsonModalEl = document.getElementById('json-modal');
     const jsonTextarea = document.getElementById('json-editor-textarea');
     const jsonStatusEl = document.getElementById('json-validation-status');
@@ -50,8 +64,48 @@
     const jsonFileInput = document.getElementById('json-file-input');
     const iconCheatSheetEl = document.getElementById('icon-cheatsheet');
 
-    function isEffectiveDm() {
-      return isDmUnlocked && !previewAsPlayer;
+    function getElevatedRole() {
+      if (isAdminSignedIn) return 'admin';
+      if (isDmUnlocked) return 'dm';
+      return 'player';
+    }
+
+    function canManageSession() {
+      return (isAdminSignedIn || isDmUnlocked) && !previewAsPlayer;
+    }
+
+    function canEditStructure() {
+      return isAdminSignedIn && !previewAsPlayer;
+    }
+
+    function getAuthContext() {
+      return {
+        role: getElevatedRole(),
+        dmPassphrase,
+        adminEmail,
+      };
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function clearAdminHash() {
+      if (global.location.hash && global.location.hash.toLowerCase() === '#admin') {
+        try {
+          global.history.replaceState(
+            null,
+            '',
+            global.location.pathname + global.location.search
+          );
+        } catch (_) {
+          global.location.hash = '';
+        }
+      }
     }
 
     function showToast(message, tone) {
@@ -73,7 +127,8 @@
         renderDrawer();
         canvas.render(state, evalResult, {
           selectedNodeId: nodeId,
-          isDmEdit: isEffectiveDm(),
+          isDmView: canManageSession(),
+          canDragNodes: canEditStructure(),
         });
       },
       onBackgroundClick() {
@@ -83,10 +138,10 @@
         goldPopoverEl.classList.add('hidden');
       },
       onNodeMove(nodeId, x, y) {
-        if (!isEffectiveDm() || !state) return;
+        if (!canEditStructure() || !state) return;
         const res = ST.Engine.moveNode(state, nodeId, x, y);
         if (res.ok) {
-          commitState(res.state, { silent: true });
+          commitFullState(res.state, { silent: true });
         }
       },
     });
@@ -97,7 +152,8 @@
       if (state && evalResult) {
         canvas.render(state, evalResult, {
           selectedNodeId: null,
-          isDmEdit: isEffectiveDm(),
+          isDmView: canManageSession(),
+          canDragNodes: canEditStructure(),
         });
       }
     }
@@ -115,7 +171,8 @@
           return;
         }
         ST.Panels.renderNodeDetailDrawer(drawerEl, state, evalResult, activeDrawer.nodeId, {
-          isDmEdit: isEffectiveDm(),
+          canManageSession: canManageSession(),
+          canEditStructure: canEditStructure(),
         });
       } else if (activeDrawer.type === 'perks') {
         ST.Panels.renderActivePerksDrawer(drawerEl, state, evalResult);
@@ -127,8 +184,12 @@
 
     function renderAll() {
       if (!state) return;
-      const dmEdit = isEffectiveDm();
-      evalResult = ST.Engine.evaluateTree(state, { isDmView: dmEdit });
+      const role = getElevatedRole();
+      const isElevated = role !== 'player';
+      const sessionEdit = canManageSession();
+      const structureEdit = canEditStructure();
+
+      evalResult = ST.Engine.evaluateTree(state, { isDmView: sessionEdit });
 
       const currency = state.currencyName || 'gp';
       campaignTitleEl.textContent = state.campaignName || 'Party Skill Tree';
@@ -140,19 +201,38 @@
       spentGoldEl.textContent = `${state.spentGold.toLocaleString()} ${currency}`;
       perksCountEl.textContent = String(evalResult.stats.unlockedNodesCount);
 
-      dmUnlockBtn.classList.toggle('hidden', isDmUnlocked);
-      dmToolbarEl.classList.toggle('hidden', !isDmUnlocked);
-      dmGoldBtn.classList.toggle('hidden', !dmEdit);
-      dmPreviewBanner.classList.toggle('hidden', !(isDmUnlocked && previewAsPlayer));
+      dmUnlockBtn.classList.toggle('hidden', isElevated);
+      dmToolbarEl.classList.toggle('hidden', !isElevated);
+      dmGoldBtn.classList.toggle('hidden', !sessionEdit);
+      dmPreviewBanner.classList.toggle('hidden', !(isElevated && previewAsPlayer));
       dmPreviewBtn.classList.toggle('is-active', previewAsPlayer);
 
-      dmSeedBanner.classList.toggle('hidden', !(isDmUnlocked && storage.needsSeed()));
+      if (roleBadgeEl) {
+        roleBadgeEl.textContent = role === 'admin' ? 'Admin' : 'DM';
+        roleBadgeEl.className = `role-pill ${
+          role === 'admin' ? 'role-pill--admin' : 'role-pill--dm'
+        }`;
+        roleBadgeEl.title =
+          role === 'admin' && adminEmail ? `Signed in as ${adminEmail}` : 'DM Session Mode';
+      }
+
+      if (dmJsonBtn) {
+        dmJsonBtn.classList.toggle('hidden', !structureEdit);
+      }
+
+      if (dmLockBtn) {
+        dmLockBtn.textContent = role === 'admin' ? 'Sign Out' : 'Lock';
+        dmLockBtn.title = role === 'admin' ? 'Sign out of Admin mode' : 'Lock DM mode';
+      }
+
+      dmSeedBanner.classList.toggle('hidden', !(isAdminSignedIn && storage.needsSeed()));
 
       const selectedNodeId =
         activeDrawer && activeDrawer.type === 'node' ? activeDrawer.nodeId : null;
       canvas.render(state, evalResult, {
         selectedNodeId,
-        isDmEdit: dmEdit,
+        isDmView: sessionEdit,
+        canDragNodes: structureEdit,
       });
 
       renderDrawer();
@@ -163,7 +243,7 @@
       }
     }
 
-    async function commitState(nextState, opts) {
+    async function commitWithScope(scope, nextState, opts) {
       if (isSaving) return;
       const prevState = state;
       state = nextState;
@@ -171,7 +251,12 @@
 
       isSaving = true;
       try {
-        await storage.saveState(nextState, dmPassphrase);
+        const authContext = getAuthContext();
+        if (scope === 'full') {
+          await storage.saveFullState(nextState, authContext);
+        } else {
+          await storage.saveSessionState(nextState, authContext);
+        }
         if (!opts || !opts.silent) {
           showToast((opts && opts.toast) || 'Saved and synced', 'success');
         }
@@ -180,12 +265,20 @@
         state = prevState;
         renderAll();
         showToast(
-          (err && err.message) || 'Save failed — check DM passphrase or Firestore rules.',
+          (err && err.message) || 'Save failed — check your permissions or Firestore rules.',
           'error'
         );
       } finally {
         isSaving = false;
       }
+    }
+
+    function commitSessionState(nextState, opts) {
+      return commitWithScope('session', nextState, opts);
+    }
+
+    function commitFullState(nextState, opts) {
+      return commitWithScope('full', nextState, opts);
     }
 
     // Drawer delegated actions
@@ -208,32 +301,32 @@
 
       if (action === 'close-drawer') {
         closeDrawer();
-      } else if (action === 'purchase-next' && nodeId && isEffectiveDm()) {
+      } else if (action === 'purchase-next' && nodeId && canManageSession()) {
         const res = ST.Engine.purchaseNextLevel(state, nodeId);
         if (res.ok) {
-          commitState(res.state, { toast: 'Upgrade unlocked!' });
+          commitSessionState(res.state, { toast: 'Upgrade unlocked!' });
         } else {
           showToast(res.error, 'error');
         }
-      } else if (action === 'grant-free' && nodeId && isEffectiveDm()) {
+      } else if (action === 'grant-free' && nodeId && canManageSession()) {
         const res = ST.Engine.purchaseNextLevel(state, nodeId, { free: true, force: true });
         if (res.ok) {
-          commitState(res.state, { toast: 'Free level granted!' });
+          commitSessionState(res.state, { toast: 'Free level granted!' });
         } else {
           showToast(res.error, 'error');
         }
-      } else if (action === 'undo-level' && nodeId && isEffectiveDm()) {
+      } else if (action === 'undo-level' && nodeId && canManageSession()) {
         const res = ST.Engine.undoLastLevel(state, nodeId, { refund: true });
         if (res.ok) {
-          commitState(res.state, { toast: 'Level undone and gold refunded.' });
+          commitSessionState(res.state, { toast: 'Level undone and gold refunded.' });
         } else {
           showToast(res.error, 'error');
         }
-      } else if (action === 'set-visibility' && nodeId && isEffectiveDm()) {
+      } else if (action === 'set-visibility' && nodeId && canManageSession()) {
         const vis = actionBtn.getAttribute('data-visibility');
         const res = ST.Engine.setNodeVisibility(state, nodeId, vis);
         if (res.ok) {
-          commitState(res.state, { silent: true });
+          commitSessionState(res.state, { silent: true });
         }
       }
     });
@@ -265,7 +358,7 @@
       legendPopoverEl.classList.toggle('hidden');
     });
 
-    // DM Gold Popover
+    // Gold Popover (DM & Admin)
     const goldAmountInput = document.getElementById('gold-custom-amount');
     const goldNoteInput = document.getElementById('gold-custom-note');
 
@@ -282,7 +375,7 @@
     goldPopoverEl.addEventListener('click', (e) => {
       e.stopPropagation();
       const quickBtn = e.target.closest('[data-gold-delta]');
-      if (quickBtn && isEffectiveDm() && state) {
+      if (quickBtn && canManageSession() && state) {
         const delta = Number(quickBtn.getAttribute('data-gold-delta'));
         const res = ST.Engine.adjustGold(state, {
           mode: 'delta',
@@ -291,7 +384,7 @@
         });
         if (res.ok) {
           goldNoteInput.value = '';
-          commitState(res.state, {
+          commitSessionState(res.state, {
             toast: `Gold ${delta >= 0 ? '+' : ''}${delta.toLocaleString()} ${state.currencyName}`,
           });
         }
@@ -300,7 +393,7 @@
 
     document.getElementById('gold-add-btn').addEventListener('click', () => {
       const val = Number(goldAmountInput.value);
-      if (!val || !isEffectiveDm()) return;
+      if (!val || !canManageSession()) return;
       const res = ST.Engine.adjustGold(state, {
         mode: 'delta',
         amount: Math.abs(val),
@@ -309,13 +402,15 @@
       if (res.ok) {
         goldAmountInput.value = '';
         goldNoteInput.value = '';
-        commitState(res.state, { toast: `Added ${Math.abs(val).toLocaleString()} ${state.currencyName}` });
+        commitSessionState(res.state, {
+          toast: `Added ${Math.abs(val).toLocaleString()} ${state.currencyName}`,
+        });
       }
     });
 
     document.getElementById('gold-sub-btn').addEventListener('click', () => {
       const val = Number(goldAmountInput.value);
-      if (!val || !isEffectiveDm()) return;
+      if (!val || !canManageSession()) return;
       const res = ST.Engine.adjustGold(state, {
         mode: 'delta',
         amount: -Math.abs(val),
@@ -324,12 +419,14 @@
       if (res.ok) {
         goldAmountInput.value = '';
         goldNoteInput.value = '';
-        commitState(res.state, { toast: `Removed ${Math.abs(val).toLocaleString()} ${state.currencyName}` });
+        commitSessionState(res.state, {
+          toast: `Removed ${Math.abs(val).toLocaleString()} ${state.currencyName}`,
+        });
       }
     });
 
     document.getElementById('gold-set-btn').addEventListener('click', () => {
-      if (goldAmountInput.value === '' || !isEffectiveDm()) return;
+      if (goldAmountInput.value === '' || !canManageSession()) return;
       const val = Number(goldAmountInput.value);
       const res = ST.Engine.adjustGold(state, {
         mode: 'set',
@@ -340,7 +437,9 @@
         goldAmountInput.value = '';
         goldNoteInput.value = '';
         goldPopoverEl.classList.add('hidden');
-        commitState(res.state, { toast: `Available gold set to ${val.toLocaleString()} ${state.currencyName}` });
+        commitSessionState(res.state, {
+          toast: `Available gold set to ${val.toLocaleString()} ${state.currencyName}`,
+        });
       } else {
         showToast(res.error, 'error');
       }
@@ -350,22 +449,20 @@
       if (!goldPopoverEl.contains(e.target) && e.target !== dmGoldBtn) {
         goldPopoverEl.classList.add('hidden');
       }
-      if (
-        !legendPopoverEl.contains(e.target) &&
-        !e.target.closest('#legend-btn')
-      ) {
+      if (!legendPopoverEl.contains(e.target) && !e.target.closest('#legend-btn')) {
         legendPopoverEl.classList.add('hidden');
       }
     });
 
-    // DM Auth Modal
+    // ---- DM Passphrase Modal ----
     function openDmModal() {
       dmPassError.textContent = '';
       dmPassInput.value = '';
       if (storage.getMode() === 'local') {
-        dmPassHint.textContent = `Local Mode active — default passphrase is "${storage.getLocalPassphraseHint()}" (configurable in config.js).`;
+        dmPassHint.textContent = `Local Mode active — default DM passphrase is "${storage.getLocalPassphraseHint()}" (configurable in config.js).`;
       } else {
-        dmPassHint.textContent = 'Verified against your Firestore secrets/dm document.';
+        dmPassHint.textContent =
+          'Session controls only (unlock/undo perks, adjust gold, toggle visibility). Verified against Firestore secrets/dm.';
       }
       dmModalEl.classList.remove('hidden');
       dmPassInput.focus();
@@ -385,7 +482,7 @@
       dmPassSubmit.disabled = true;
       dmPassSubmit.textContent = 'Verifying...';
       const candidate = dmPassInput.value;
-      const res = await storage.verifyPassphrase(candidate);
+      const res = await storage.verifyDmPassphrase(candidate);
       dmPassSubmit.disabled = false;
       dmPassSubmit.textContent = 'Unlock DM Mode';
       if (res.ok) {
@@ -400,14 +497,84 @@
       }
     });
 
-    document.getElementById('dm-lock-btn').addEventListener('click', () => {
+    // ---- Admin Sign-In Modal (#admin URL hash) ----
+    function openAdminModal() {
+      adminSignInError.textContent = '';
+      adminEmailInput.value = '';
+      adminPassInput.value = '';
+      if (storage.getMode() === 'local') {
+        const hint = storage.getLocalAdminHint();
+        adminSignInHint.textContent = `Local Mode active — default Admin login is ${hint.email} / ${hint.password} (configurable in config.js).`;
+      } else {
+        adminSignInHint.textContent =
+          'Sign in with your Firebase Admin email and password to edit JSON and arrange nodes on the grid.';
+      }
+      adminModalEl.classList.remove('hidden');
+      adminEmailInput.focus();
+    }
+
+    function closeAdminModal() {
+      adminModalEl.classList.add('hidden');
+      clearAdminHash();
+    }
+
+    document.getElementById('admin-modal-close').addEventListener('click', closeAdminModal);
+    document.getElementById('admin-modal-cancel').addEventListener('click', closeAdminModal);
+
+    document.getElementById('admin-signin-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      adminSignInError.textContent = '';
+      adminSignInSubmit.disabled = true;
+      adminSignInSubmit.textContent = 'Signing In...';
+      const res = await storage.signInAdmin(adminEmailInput.value, adminPassInput.value);
+      adminSignInSubmit.disabled = false;
+      adminSignInSubmit.textContent = 'Sign In';
+      if (res.ok) {
+        isAdminSignedIn = true;
+        adminEmail = res.email || adminEmailInput.value.trim();
+        previewAsPlayer = false;
+        closeAdminModal();
+        renderAll();
+        showToast('Signed in to Admin Mode', 'success');
+      } else {
+        adminSignInError.textContent = res.error || 'Admin sign-in failed.';
+      }
+    });
+
+    function checkAdminHash() {
+      if (global.location.hash && global.location.hash.toLowerCase() === '#admin') {
+        if (isAdminSignedIn) {
+          clearAdminHash();
+          previewAsPlayer = false;
+          renderAll();
+        } else {
+          openAdminModal();
+        }
+      }
+    }
+
+    global.addEventListener('hashchange', checkAdminHash);
+
+    // ---- Lock / Sign Out & Preview ----
+    dmLockBtn.addEventListener('click', async () => {
+      const wasAdmin = isAdminSignedIn;
+      if (wasAdmin) {
+        await storage.signOutAdmin();
+        isAdminSignedIn = false;
+        adminEmail = '';
+      }
       isDmUnlocked = false;
       dmPassphrase = '';
       previewAsPlayer = false;
-      storage.clearSavedPassphrase();
+      storage.clearSavedDmPassphrase();
+      clearAdminHash();
       goldPopoverEl.classList.add('hidden');
+      closeJsonModal();
       renderAll();
-      showToast('Returned to view-only Player Mode', 'info');
+      showToast(
+        wasAdmin ? 'Signed out of Admin Mode' : 'Returned to view-only Player Mode',
+        'info'
+      );
     });
 
     dmPreviewBtn.addEventListener('click', () => {
@@ -422,20 +589,12 @@
     });
 
     document.getElementById('seed-remote-btn').addEventListener('click', () => {
-      if (!isDmUnlocked || !state) return;
-      commitState(state, { toast: 'Starter tree published to Firestore!' });
+      if (!isAdminSignedIn || !state) return;
+      commitFullState(state, { toast: 'Starter tree published to Firestore!' });
     });
 
-    // Live JSON Editor Modal
+    // ---- Live JSON Editor Modal (Admin only) ----
     let parsedCandidateState = null;
-
-    function escapeHtml(str) {
-      return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
 
     function validateEditorContent() {
       const text = jsonTextarea.value;
@@ -484,7 +643,7 @@
     }
 
     function openJsonModal() {
-      if (!state) return;
+      if (!state || !canEditStructure()) return;
       jsonTextarea.value = ST.Schema.serializeForEditor(state);
       validateEditorContent();
       jsonModalEl.classList.remove('hidden');
@@ -495,7 +654,6 @@
       jsonModalEl.classList.add('hidden');
     }
 
-    const dmJsonBtn = document.getElementById('dm-json-btn');
     if (dmJsonBtn) {
       dmJsonBtn.addEventListener('click', openJsonModal);
     }
@@ -564,7 +722,11 @@
     });
 
     document.getElementById('json-reset-btn').addEventListener('click', () => {
-      if (!global.confirm('Load the starter D&D Roguelite tree into the editor? (Not saved until you click Publish Live.)')) {
+      if (
+        !global.confirm(
+          'Load the starter D&D Roguelite tree into the editor? (Not saved until you click Publish Live.)'
+        )
+      ) {
         return;
       }
       jsonTextarea.value = ST.Schema.serializeForEditor(ST.createStarterData());
@@ -589,8 +751,8 @@
       `</div>`;
 
     jsonPublishBtn.addEventListener('click', async () => {
-      if (!parsedCandidateState || !isDmUnlocked) return;
-      await commitState(parsedCandidateState, { toast: 'Skill tree updated live!' });
+      if (!parsedCandidateState || !canEditStructure()) return;
+      await commitFullState(parsedCandidateState, { toast: 'Skill tree updated live!' });
       closeJsonModal();
     });
 
@@ -602,6 +764,8 @@
       if (e.key === 'Escape') {
         if (!jsonModalEl.classList.contains('hidden')) {
           closeJsonModal();
+        } else if (!adminModalEl.classList.contains('hidden')) {
+          closeAdminModal();
         } else if (!dmModalEl.classList.contains('hidden')) {
           closeDmModal();
         } else if (!goldPopoverEl.classList.contains('hidden')) {
@@ -622,21 +786,21 @@
       }
     });
 
-    // Auto-restore DM session if passphrase was verified earlier in this tab
+    // Restore DM passphrase session if previously unlocked in this tab
     async function restoreDmSession() {
-      const saved = storage.getSavedPassphrase();
+      const saved = storage.getSavedDmPassphrase();
       if (!saved) return;
-      const check = await storage.verifyPassphrase(saved);
+      const check = await storage.verifyDmPassphrase(saved);
       if (check.ok) {
         isDmUnlocked = true;
         dmPassphrase = saved;
         renderAll();
       } else {
-        storage.clearSavedPassphrase();
+        storage.clearSavedDmPassphrase();
       }
     }
 
-    // Start live subscription
+    // Start live campaign subscription
     storage.subscribe(
       (nextData) => {
         state = nextData;
@@ -653,6 +817,14 @@
         renderAll();
       }
     );
+
+    // Subscribe to persisted Admin Auth state, then check #admin hash
+    storage.subscribeAdminAuth((authState) => {
+      isAdminSignedIn = Boolean(authState && authState.signedIn);
+      adminEmail = (authState && authState.email) || '';
+      renderAll();
+      checkAdminHash();
+    });
 
     restoreDmSession();
   }
