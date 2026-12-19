@@ -335,7 +335,7 @@
           .join(' ');
 
         const displayName = isMystery ? 'Unknown Upgrade' : node.name;
-        const displayIcon = isMystery ? ST.Icons.render('help', 20) : ST.Icons.render(node.icon, 20);
+        const displayIcon = isMystery ? ST.Icons.render('circle-help', 20) : ST.Icons.render(node.icon, 20);
 
         let rankBadge = `${ev.currentLevel}/${ev.maxLevel}`;
         if (isMystery) {
@@ -608,10 +608,33 @@
       { passive: false }
     );
 
+    // Double-click empty canvas in Admin mode to create a new node at cursor
+    viewport.addEventListener('dblclick', (e) => {
+      if (!canDragNodes) return;
+      if (e.target.closest('.skill-node')) return;
+      const rect = viewport.getBoundingClientRect();
+      const worldX = (e.clientX - rect.left - tx) / scale - NODE_W / 2;
+      const worldY = (e.clientY - rect.top - ty) / scale - NODE_H / 2;
+      if (callbacks && callbacks.onCanvasDoubleClick) {
+        callbacks.onCanvasDoubleClick(worldX, worldY);
+      }
+    });
+
+    function getViewportCenterWorld() {
+      const rect = viewport.getBoundingClientRect();
+      const cx = rect.width ? rect.width / 2 : 400;
+      const cy = rect.height ? rect.height / 2 : 300;
+      return {
+        x: (cx - tx) / scale - NODE_W / 2,
+        y: (cy - ty) / scale - NODE_H / 2,
+      };
+    }
+
     return {
       render,
       fitToView,
       focusNode,
+      getViewportCenterWorld,
       zoomIn: () => zoomBy(1.18),
       zoomOut: () => zoomBy(1 / 1.18),
       resetZoom: () => fitToView(true),

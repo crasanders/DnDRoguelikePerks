@@ -103,9 +103,6 @@
           if (typeof lvl.title === 'string' && lvl.title.trim()) {
             entry.title = lvl.title.trim();
           }
-          if (typeof lvl.notes === 'string' && lvl.notes.trim()) {
-            entry.notes = lvl.notes.trim();
-          }
           normalizedLevels.push(entry);
         });
       }
@@ -188,7 +185,6 @@
         id,
         name: typeof node.name === 'string' ? node.name.trim() : id,
         icon: typeof node.icon === 'string' && node.icon.trim() ? node.icon.trim() : 'sparkles',
-        category: typeof node.category === 'string' ? node.category.trim() : '',
         description: typeof node.description === 'string' ? node.description.trim() : '',
         x: Number.isFinite(x) ? Math.round(x) : 0,
         y: Number.isFinite(y) ? Math.round(y) : 0,
@@ -283,7 +279,6 @@
           id: n.id,
           name: n.name,
           icon: n.icon,
-          category: n.category,
           description: n.description,
           x: n.x,
           y: n.y,

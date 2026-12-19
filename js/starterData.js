@@ -17,7 +17,6 @@
           id: 'char-level',
           name: 'Character Level',
           icon: 'crown',
-          category: 'Core',
           description:
             'Permanently elevates the starting character level of every party member across all runs.',
           x: 440,
@@ -54,8 +53,7 @@
         {
           id: 'healing-potions',
           name: 'Potion of Healing',
-          icon: 'flask',
-          category: 'Supplies',
+          icon: 'flask-conical',
           description:
             'Restocks each adventurer with reliable alchemical healing at the start of every expedition.',
           x: 120,
@@ -88,7 +86,6 @@
           id: 'arms-cache',
           name: 'Armory Requisition',
           icon: 'swords',
-          category: 'Combat',
           description:
             'Grants access to superior weapons, armor, and arcane foci from the expedition quartermaster.',
           x: 440,
@@ -123,7 +120,6 @@
           id: 'scout-network',
           name: 'Cartographer Guild',
           icon: 'compass',
-          category: 'Exploration',
           description:
             'Improves dungeon intelligence, trap detection, and tactical initiative for the entire party.',
           x: 760,
@@ -151,7 +147,6 @@
           id: 'short-rest-camp',
           name: 'Field Sanctuary',
           icon: 'tent',
-          category: 'Supplies',
           description:
             'Reinforces camp wards so the party recovers more reliably between deadly encounters.',
           x: 0,
@@ -179,7 +174,6 @@
           id: 'oath-vanguard',
           name: 'Doctrine: Vanguard',
           icon: 'shield',
-          category: 'Doctrine',
           description:
             'A permanent martial commitment to resilience and frontline control. Mutually exclusive with Doctrine: Reaper.',
           x: 280,
@@ -210,7 +204,6 @@
           id: 'oath-reaper',
           name: 'Doctrine: Reaper',
           icon: 'flame',
-          category: 'Doctrine',
           description:
             'A permanent martial commitment to overwhelming lethality. Mutually exclusive with Doctrine: Vanguard.',
           x: 600,
@@ -241,7 +234,6 @@
           id: 'gold-magnet',
           name: 'Smuggler Contacts',
           icon: 'coins',
-          category: 'Economy',
           description:
             'Fences recovered relics at a premium and negotiates better bounties across runs.',
           x: 880,
@@ -268,7 +260,6 @@
           id: 'vault-keystone',
           name: 'Keystone of the Vault',
           icon: 'gem',
-          category: 'Endgame',
           description:
             'An ancient planar resonance unlocked once the party masters either martial doctrine.',
           x: 440,

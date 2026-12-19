@@ -85,7 +85,22 @@
 
         <div id="dm-toolbar" class="dm-toolbar hidden">
           <span id="role-badge" class="role-pill role-pill--dm">DM</span>
-          <button id="dm-json-btn" type="button" class="btn hidden" title="Open live JSON editor (Admin only)">
+          <button id="admin-add-node-btn" type="button" class="btn btn--primary-subtle hidden" title="Add a new upgrade node (or double-click canvas)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12h14"/><path d="M12 5v14"/>
+            </svg>
+            <span class="hide-sm">Add Node</span>
+          </button>
+          <button id="admin-settings-btn" type="button" class="btn btn--ghost hidden" title="Campaign settings">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/>
+              <line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/>
+              <line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/>
+              <line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/>
+            </svg>
+            <span class="hide-sm">Settings</span>
+          </button>
+          <button id="dm-json-btn" type="button" class="btn btn--ghost hidden" title="Open live JSON editor (Admin only)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
             </svg>
@@ -215,6 +230,47 @@
       </div>
     </div>
 
+    <!-- Campaign Settings Modal (Admin only) -->
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="settings-modal-title" class="modal-title">Campaign Settings</h3>
+          <button id="settings-modal-close" type="button" class="icon-btn" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <form id="settings-form">
+          <div class="modal-body">
+            <div class="field-group">
+              <label for="settings-name-input" class="field-label">Campaign Name</label>
+              <input id="settings-name-input" type="text" class="field-input" placeholder="e.g. The Shattered Vault" required />
+            </div>
+            <div class="field-group">
+              <label for="settings-subtitle-input" class="field-label">Subtitle (optional)</label>
+              <input id="settings-subtitle-input" type="text" class="field-input" placeholder="e.g. Permanent Roguelite Party Upgrades" />
+            </div>
+            <div class="admin-grid-2">
+              <div class="field-group">
+                <label for="settings-currency-input" class="field-label">Currency Label</label>
+                <input id="settings-currency-input" type="text" class="field-input" placeholder="gp" required />
+              </div>
+              <div class="field-group">
+                <label for="settings-grid-input" class="field-label">Grid Snap (px)</label>
+                <input id="settings-grid-input" type="number" min="10" max="200" class="field-input" placeholder="40" required />
+              </div>
+            </div>
+            <div id="settings-error" class="error-text"></div>
+          </div>
+          <div class="modal-footer">
+            <div class="modal-footer-right">
+              <button id="settings-modal-cancel" type="button" class="btn btn--ghost">Cancel</button>
+              <button type="submit" class="btn btn--primary">Save Settings</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- Live JSON Editor Modal -->
     <div id="json-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="json-modal-title">
       <div class="modal-card modal-card--wide">
@@ -228,7 +284,7 @@
           <div class="json-toolbar">
             <span id="json-validation-status" class="json-status json-status--valid">Valid</span>
             <div class="json-toolbar-actions">
-              <button id="json-icons-toggle" type="button" class="btn btn--ghost btn--sm">Icons</button>
+              <a href="https://lucide.dev/icons" target="_blank" rel="noopener noreferrer" class="btn btn--ghost btn--sm">Lucide Icons ↗</a>
               <button id="json-format-btn" type="button" class="btn btn--ghost btn--sm">Format</button>
               <button id="json-import-btn" type="button" class="btn btn--ghost btn--sm">Import .json</button>
               <button id="json-export-btn" type="button" class="btn btn--ghost btn--sm">Export .json</button>
@@ -237,7 +293,6 @@
             </div>
           </div>
 
-          <div id="icon-cheatsheet" class="icon-cheatsheet hidden"></div>
           <div id="json-validation-errors" class="json-errors hidden"></div>
 
           <textarea id="json-editor-textarea" class="json-textarea" spellcheck="false"></textarea>
@@ -256,6 +311,7 @@
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
     <!-- Scripts (Classic defer scripts so index.html also works directly via file://) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
     <script defer src="./config.js"></script>
     <script defer src="./js/icons.js"></script>
     <script defer src="./js/starterData.js"></script>
@@ -264,6 +320,7 @@
     <script defer src="./js/storage.js"></script>
     <script defer src="./js/canvas.js"></script>
     <script defer src="./js/panels.js"></script>
+    <script defer src="./js/adminEditor.js"></script>
     <script defer src="./js/app.js"></script>
   </body>
 </html>

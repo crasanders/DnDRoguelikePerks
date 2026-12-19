@@ -55,7 +55,6 @@
         id: n.id,
         name: n.name,
         icon: n.icon,
-        category: n.category,
         description: n.description,
         x: n.x,
         y: n.y,

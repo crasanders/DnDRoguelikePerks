@@ -63,7 +63,7 @@
     const badge = statusBadgeInfo(ev);
 
     const headerIcon = isMystery
-      ? ST.Icons.render('help', 22)
+      ? ST.Icons.render('circle-help', 22)
       : ST.Icons.render(node.icon, 22);
     const headerTitle = isMystery ? 'Unknown Upgrade' : node.name;
 
@@ -143,7 +143,7 @@
     if (isMystery) {
       levelsHtml = `
         <div class="mystery-box">
-          ${ST.Icons.render('help', 24)}
+          ${ST.Icons.render('circle-help', 24)}
           <div>
             <div class="mystery-title">Details Hidden</div>
             <p class="mystery-text">Unlock this node's prerequisites to reveal its upgrade levels and gold costs.</p>
@@ -186,9 +186,6 @@
           }
 
           const titleText = lvl.title ? ` — ${escapeHtml(lvl.title)}` : '';
-          const notesHtml = lvl.notes
-            ? `<div class="level-notes">${escapeHtml(lvl.notes)}</div>`
-            : '';
 
           return `
             <div class="${cardClass}">
@@ -203,7 +200,6 @@
                 }">${escapeHtml(formatGold(lvl.cost, currency))}</span>
               </div>
               <div class="level-effect">${escapeHtml(lvl.effect)}</div>
-              ${notesHtml}
             </div>
           `;
         })
@@ -286,7 +282,7 @@
                 ? `<button type="button" class="btn btn--ghost btn--sm btn--danger-subtle" data-action="undo-level" data-node-id="${escapeHtml(
                     node.id
                   )}" title="DM-only undo for misclicks (refunds gold)">
-                    ${ST.Icons.render('rotateCcw', 14)}
+                    ${ST.Icons.render('rotate-ccw', 14)}
                     <span>Undo Lv ${ev.currentLevel}</span>
                   </button>`
                 : ''
@@ -306,11 +302,6 @@
         <div class="drawer-title-group">
           <div class="drawer-icon drawer-icon--${isMystery ? 'mystery' : ev.status}">${headerIcon}</div>
           <div>
-            ${
-              !isMystery && node.category
-                ? `<div class="drawer-category">${escapeHtml(node.category)}</div>`
-                : ''
-            }
             <h2 class="drawer-title">${escapeHtml(headerTitle)}</h2>
           </div>
         </div>
@@ -440,7 +431,7 @@
                 tone = 'emerald';
                 deltaLabel = 'Free';
               } else if (evt.type === 'undo') {
-                iconName = 'rotateCcw';
+                iconName = 'rotate-ccw';
                 tone = 'rose';
                 if (typeof evt.delta === 'number' && evt.delta > 0) {
                   deltaLabel = `+${evt.delta.toLocaleString()} ${currency}`;

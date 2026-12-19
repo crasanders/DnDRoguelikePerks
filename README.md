@@ -12,7 +12,7 @@ No Node.js, build step, or server is required—it works immediately by opening 
 | :--- | :--- | :--- |
 | **Player** | Default public URL | View-only tree, inspect all upgrade levels & costs, view Active Perks and History. |
 | **DM Mode** *(Session use)* | Click **DM** in the top bar & enter passphrase | Purchase upgrades (auto gold accounting), Grant Free, Undo Lv, adjust party gold (`± Gold`), toggle node Player Visibility (`Visible` / `Mystery` / `Hidden`), and preview `Player View`. Cannot edit JSON or drag nodes. |
-| **Admin Mode** *(Campaign setup)* | Append `#admin` to the URL (e.g. `index.html#admin`) & sign in with Email + Password | All DM controls **plus** **Edit JSON** (live schema validation, `.json` import/export, reset starter) and **drag-to-move nodes** on the canvas grid. Stays signed in across refreshes until you click **Sign Out**. |
+| **Admin Mode** *(Campaign setup)* | Append `#admin` to the URL (e.g. `index.html#admin`) & sign in with Email + Password | All DM controls **plus** visual node editing (click any node to edit text, icons, costs, levels, prerequisites, exclusions, duplicate/delete), **+ Add Node** (or double-click empty canvas), **Settings** (campaign name, currency, grid snap), **drag-to-move nodes**, and **Edit JSON** (`.json` import/export & backups). Stays signed in across refreshes until you click **Sign Out**. |
 
 ---
 
@@ -98,7 +98,6 @@ Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign 
       "id": "oath-vanguard",
       "name": "Doctrine: Vanguard",
       "icon": "shield",
-      "category": "Doctrine",
       "description": "A permanent martial commitment to resilience.",
       "x": 280,
       "y": 440,
@@ -114,8 +113,7 @@ Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign 
         {
           "cost": 500,
           "title": "Iron Phalanx",
-          "effect": "All characters gain +1 AC and +5 maximum Hit Points.",
-          "notes": "Optional extra rule clarification."
+          "effect": "All characters gain +1 AC and +5 maximum Hit Points."
         }
       ]
     }
@@ -128,9 +126,8 @@ Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign 
 | :--- | :---: | :---: | :--- |
 | `id` | Yes | — | Unique string identifier used by prerequisites & exclusions. |
 | `name` | Yes | — | Display title of the upgrade. |
-| `levels` | Yes | — | Non-empty array of `{ cost, effect, title?, notes? }`. |
-| `icon` | No | `"sparkles"` | Built-in SVG icon key (see **Icons** button in JSON editor), any emoji (`"🧪"`), or an image URL. |
-| `category` | No | `""` | Short category label shown in the detail drawer. |
+| `levels` | Yes | — | Non-empty array of `{ cost, effect, title? }`. |
+| `icon` | No | `"sparkles"` | Any [Lucide](https://lucide.dev/icons) icon name or `lucide.dev/icons/...` URL, any emoji (`"🧪"`), or any direct image URL. |
 | `description` | No | `""` | Overview text displayed above the level list. |
 | `x`, `y` | No | auto | Canvas coordinates in pixels (auto-updated when dragging in Admin mode). |
 | `currentLevel` | No | `0` | Currently purchased rank (`0` to `levels.length`). |
@@ -142,5 +139,6 @@ Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign 
 ### Keyboard Shortcuts
 - `F` — Fit skill tree to screen
 - `+` / `-` — Zoom in / out
+- `Ctrl+S` / `Cmd+S` — Save current node edits in Admin mode
 - `Esc` — Close open drawer or modal
 - Hold `Alt` while dragging a node in Admin mode — Temporarily disable grid snapping

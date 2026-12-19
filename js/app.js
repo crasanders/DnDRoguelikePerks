@@ -27,6 +27,8 @@
     const dmUnlockBtn = document.getElementById('dm-unlock-btn');
     const dmToolbarEl = document.getElementById('dm-toolbar');
     const roleBadgeEl = document.getElementById('role-badge');
+    const adminAddNodeBtn = document.getElementById('admin-add-node-btn');
+    const adminSettingsBtn = document.getElementById('admin-settings-btn');
     const dmJsonBtn = document.getElementById('dm-json-btn');
     const dmPreviewBtn = document.getElementById('dm-preview-btn');
     const dmLockBtn = document.getElementById('dm-lock-btn');
@@ -52,6 +54,14 @@
     const adminSignInHint = document.getElementById('admin-signin-hint');
     const adminSignInSubmit = document.getElementById('admin-signin-submit');
 
+    // Campaign Settings Modal
+    const settingsModalEl = document.getElementById('settings-modal');
+    const settingsNameInput = document.getElementById('settings-name-input');
+    const settingsSubtitleInput = document.getElementById('settings-subtitle-input');
+    const settingsCurrencyInput = document.getElementById('settings-currency-input');
+    const settingsGridInput = document.getElementById('settings-grid-input');
+    const settingsErrorEl = document.getElementById('settings-error');
+
     // JSON Editor Modal
     const jsonModalEl = document.getElementById('json-modal');
     const jsonTextarea = document.getElementById('json-editor-textarea');
@@ -59,7 +69,6 @@
     const jsonErrorsEl = document.getElementById('json-validation-errors');
     const jsonPublishBtn = document.getElementById('json-publish-btn');
     const jsonFileInput = document.getElementById('json-file-input');
-    const iconCheatSheetEl = document.getElementById('icon-cheatsheet');
 
     function getElevatedRole() {
       if (isAdminSignedIn) return 'admin';
@@ -117,9 +126,67 @@
       }, 2800);
     }
 
+    // Visual Admin Node Editor (mounted inside side drawer when Admin edits a node)
+    const adminEditor = ST.createAdminNodeEditor(drawerEl, {
+      onSaveNode(nodeId, draftPatch) {
+        if (!canEditStructure() || !state) return;
+        const res = ST.Engine.updateNode(state, nodeId, draftPatch);
+        if (res.ok) {
+          commitFullState(res.state, { toast: 'Upgrade saved' });
+        } else {
+          showToast(res.error, 'error');
+        }
+      },
+      onDuplicateNode(nodeId) {
+        if (!canEditStructure() || !state) return;
+        const res = ST.Engine.duplicateNode(state, nodeId);
+        if (res.ok) {
+          activeDrawer = { type: 'node', nodeId: res.nodeId };
+          commitFullState(res.state, { toast: 'Upgrade duplicated' });
+          canvas.focusNode(res.nodeId);
+        } else {
+          showToast(res.error, 'error');
+        }
+      },
+      onDeleteNode(nodeId) {
+        if (!canEditStructure() || !state) return;
+        const res = ST.Engine.deleteNode(state, nodeId);
+        if (res.ok) {
+          activeDrawer = null;
+          commitFullState(res.state, { toast: 'Upgrade deleted' });
+        } else {
+          showToast(res.error, 'error');
+        }
+      },
+    });
+
+    function createAndEditNodeAt(x, y) {
+      if (!canEditStructure() || !state) return;
+      if (!adminEditor.confirmDiscardIfDirty()) return;
+      const res = ST.Engine.createNode(state, { x, y });
+      if (res.ok) {
+        activeDrawer = { type: 'node', nodeId: res.nodeId };
+        commitFullState(res.state, { toast: 'Added new upgrade' });
+        requestAnimationFrame(() => {
+          const nameInput = drawerEl.querySelector('[data-node-field="name"]');
+          if (nameInput) {
+            nameInput.focus();
+            nameInput.select();
+          }
+        });
+      }
+    }
+
     // Canvas Controller
     const canvas = ST.createCanvasController(document.getElementById('canvas-viewport'), {
       onNodeSelect(nodeId) {
+        if (
+          canEditStructure() &&
+          adminEditor.getCurrentNodeId() !== nodeId &&
+          !adminEditor.confirmDiscardIfDirty()
+        ) {
+          return;
+        }
         activeDrawer = { type: 'node', nodeId };
         renderDrawer();
         canvas.render(state, evalResult, {
@@ -130,6 +197,7 @@
       },
       onBackgroundClick() {
         if (activeDrawer && activeDrawer.type === 'node') {
+          if (canEditStructure() && !adminEditor.confirmDiscardIfDirty()) return;
           closeDrawer();
         }
         goldPopoverEl.classList.add('hidden');
@@ -141,10 +209,14 @@
           commitFullState(res.state, { silent: true });
         }
       },
+      onCanvasDoubleClick(x, y) {
+        createAndEditNodeAt(x, y);
+      },
     });
 
     function closeDrawer() {
       activeDrawer = null;
+      adminEditor.clear();
       drawerEl.classList.remove('is-open');
       if (state && evalResult) {
         canvas.render(state, evalResult, {
@@ -157,6 +229,7 @@
 
     function renderDrawer() {
       if (!activeDrawer || !state || !evalResult) {
+        adminEditor.clear();
         drawerEl.classList.remove('is-open');
         return;
       }
@@ -167,13 +240,20 @@
           closeDrawer();
           return;
         }
-        ST.Panels.renderNodeDetailDrawer(drawerEl, state, evalResult, activeDrawer.nodeId, {
-          canManageSession: canManageSession(),
-          canEditStructure: canEditStructure(),
-        });
+        if (canEditStructure()) {
+          adminEditor.loadNode(state, evalResult, activeDrawer.nodeId);
+        } else {
+          adminEditor.clear();
+          ST.Panels.renderNodeDetailDrawer(drawerEl, state, evalResult, activeDrawer.nodeId, {
+            canManageSession: canManageSession(),
+            canEditStructure: false,
+          });
+        }
       } else if (activeDrawer.type === 'perks') {
+        adminEditor.clear();
         ST.Panels.renderActivePerksDrawer(drawerEl, state, evalResult);
       } else if (activeDrawer.type === 'history') {
+        adminEditor.clear();
         ST.Panels.renderHistoryDrawer(drawerEl, state);
       }
       drawerEl.classList.add('is-open');
@@ -212,6 +292,12 @@
           role === 'admin' && adminEmail ? `Signed in as ${adminEmail}` : 'DM Session Mode';
       }
 
+      if (adminAddNodeBtn) {
+        adminAddNodeBtn.classList.toggle('hidden', !structureEdit);
+      }
+      if (adminSettingsBtn) {
+        adminSettingsBtn.classList.toggle('hidden', !structureEdit);
+      }
       if (dmJsonBtn) {
         dmJsonBtn.classList.toggle('hidden', !structureEdit);
       }
@@ -296,6 +382,7 @@
       const nodeId = actionBtn.getAttribute('data-node-id');
 
       if (action === 'close-drawer') {
+        if (canEditStructure() && !adminEditor.confirmDiscardIfDirty()) return;
         closeDrawer();
       } else if (action === 'purchase-next' && nodeId && canManageSession()) {
         const res = ST.Engine.purchaseNextLevel(state, nodeId);
@@ -332,6 +419,7 @@
       if (activeDrawer && activeDrawer.type === 'perks') {
         closeDrawer();
       } else {
+        if (canEditStructure() && !adminEditor.confirmDiscardIfDirty()) return;
         activeDrawer = { type: 'perks' };
         renderAll();
       }
@@ -341,8 +429,56 @@
       if (activeDrawer && activeDrawer.type === 'history') {
         closeDrawer();
       } else {
+        if (canEditStructure() && !adminEditor.confirmDiscardIfDirty()) return;
         activeDrawer = { type: 'history' };
         renderAll();
+      }
+    });
+
+    if (adminAddNodeBtn) {
+      adminAddNodeBtn.addEventListener('click', () => {
+        const center = canvas.getViewportCenterWorld();
+        createAndEditNodeAt(center.x, center.y);
+      });
+    }
+
+    // ---- Campaign Settings Modal (Admin only) ----
+    function openSettingsModal() {
+      if (!state || !canEditStructure()) return;
+      settingsErrorEl.textContent = '';
+      settingsNameInput.value = state.campaignName || '';
+      settingsSubtitleInput.value = state.subtitle || '';
+      settingsCurrencyInput.value = state.currencyName || 'gp';
+      settingsGridInput.value = String(state.gridSize || 40);
+      settingsModalEl.classList.remove('hidden');
+      settingsNameInput.focus();
+    }
+
+    function closeSettingsModal() {
+      settingsModalEl.classList.add('hidden');
+    }
+
+    if (adminSettingsBtn) {
+      adminSettingsBtn.addEventListener('click', openSettingsModal);
+    }
+    document.getElementById('settings-modal-close').addEventListener('click', closeSettingsModal);
+    document.getElementById('settings-modal-cancel').addEventListener('click', closeSettingsModal);
+
+    document.getElementById('settings-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!canEditStructure() || !state) return;
+      settingsErrorEl.textContent = '';
+      const res = ST.Engine.updateCampaignSettings(state, {
+        campaignName: settingsNameInput.value,
+        subtitle: settingsSubtitleInput.value,
+        currencyName: settingsCurrencyInput.value,
+        gridSize: settingsGridInput.value,
+      });
+      if (res.ok) {
+        await commitFullState(res.state, { toast: 'Campaign settings saved' });
+        closeSettingsModal();
+      } else {
+        settingsErrorEl.textContent = res.error;
       }
     });
 
@@ -530,6 +666,7 @@
 
     // ---- Lock / Sign Out & Preview ----
     dmLockBtn.addEventListener('click', async () => {
+      if (canEditStructure() && !adminEditor.confirmDiscardIfDirty()) return;
       const wasAdmin = isAdminSignedIn;
       if (wasAdmin) {
         await storage.signOutAdmin();
@@ -541,7 +678,9 @@
       previewAsPlayer = false;
       storage.clearSavedDmPassphrase();
       clearAdminHash();
+      adminEditor.clear();
       goldPopoverEl.classList.add('hidden');
+      closeSettingsModal();
       closeJsonModal();
       renderAll();
       showToast(
@@ -551,6 +690,7 @@
     });
 
     dmPreviewBtn.addEventListener('click', () => {
+      if (!previewAsPlayer && !adminEditor.confirmDiscardIfDirty()) return;
       previewAsPlayer = !previewAsPlayer;
       goldPopoverEl.classList.add('hidden');
       renderAll();
@@ -617,6 +757,7 @@
 
     function openJsonModal() {
       if (!state || !canEditStructure()) return;
+      if (!adminEditor.confirmDiscardIfDirty()) return;
       jsonTextarea.value = ST.Schema.serializeForEditor(state);
       validateEditorContent();
       jsonModalEl.classList.remove('hidden');
@@ -706,23 +847,6 @@
       validateEditorContent();
     });
 
-    document.getElementById('json-icons-toggle').addEventListener('click', () => {
-      iconCheatSheetEl.classList.toggle('hidden');
-    });
-
-    // Populate icon cheat sheet
-    iconCheatSheetEl.innerHTML =
-      `<div class="cheatsheet-title">Built-in icon keys (or use any emoji / image URL):</div>` +
-      `<div class="cheatsheet-grid">` +
-      ST.Icons.names
-        .filter((n) => !['x', 'plus', 'minus', 'check', 'arrowUpRight'].includes(n))
-        .map(
-          (name) =>
-            `<span class="cheatsheet-chip">${ST.Icons.render(name, 13)}<code>${name}</code></span>`
-        )
-        .join('') +
-      `</div>`;
-
     jsonPublishBtn.addEventListener('click', async () => {
       if (!parsedCandidateState || !canEditStructure()) return;
       await commitFullState(parsedCandidateState, { toast: 'Skill tree updated live!' });
@@ -731,12 +855,24 @@
 
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        if (canEditStructure() && activeDrawer && activeDrawer.type === 'node') {
+          e.preventDefault();
+          if (adminEditor.isDirty()) {
+            adminEditor.saveCurrentDraft();
+          }
+          return;
+        }
+      }
+
       const tag = document.activeElement && document.activeElement.tagName;
-      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA';
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
       if (e.key === 'Escape') {
         if (!jsonModalEl.classList.contains('hidden')) {
           closeJsonModal();
+        } else if (!settingsModalEl.classList.contains('hidden')) {
+          closeSettingsModal();
         } else if (!adminModalEl.classList.contains('hidden')) {
           closeAdminModal();
         } else if (!dmModalEl.classList.contains('hidden')) {
@@ -744,6 +880,7 @@
         } else if (!goldPopoverEl.classList.contains('hidden')) {
           goldPopoverEl.classList.add('hidden');
         } else if (activeDrawer) {
+          if (canEditStructure() && !adminEditor.confirmDiscardIfDirty()) return;
           closeDrawer();
         }
         return;

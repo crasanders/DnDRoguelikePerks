@@ -416,6 +416,226 @@
     return { ok: true, state: nextState };
   }
 
+  function slugify(str) {
+    return (
+      String(str || 'upgrade')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'upgrade'
+    );
+  }
+
+  function generateUniqueNodeId(state, baseName) {
+    const existing = new Set((state.nodes || []).map((n) => n.id));
+    const base = slugify(baseName);
+    if (!existing.has(base)) return base;
+    let i = 2;
+    while (existing.has(`${base}-${i}`)) i++;
+    return `${base}-${i}`;
+  }
+
+  /**
+   * Creates a new node at (x, y) snapped to gridSize.
+   */
+  function createNode(state, pos) {
+    const nextState = clone(state);
+    const grid = nextState.gridSize || 40;
+    const rawX = pos && Number.isFinite(pos.x) ? pos.x : 200;
+    const rawY = pos && Number.isFinite(pos.y) ? pos.y : 200;
+    const x = Math.round(rawX / grid) * grid;
+    const y = Math.round(rawY / grid) * grid;
+    const id = generateUniqueNodeId(nextState, 'new-upgrade');
+
+    const newNode = {
+      id,
+      name: 'New Upgrade',
+      icon: 'sparkles',
+      description: '',
+      x,
+      y,
+      currentLevel: 0,
+      visibility: 'visible',
+      prerequisites: [],
+      prerequisiteMode: 'all',
+      exclusiveWith: [],
+      levels: [
+        {
+          cost: 100,
+          title: 'Level 1',
+          effect: 'Describe what this upgrade grants to the party.',
+        },
+      ],
+    };
+
+    nextState.nodes.push(newNode);
+    return { ok: true, state: nextState, nodeId: id };
+  }
+
+  /**
+   * Updates an existing node's editable fields and synchronizes symmetric exclusions.
+   */
+  function updateNode(state, nodeId, patch) {
+    const nextState = clone(state);
+    const idx = nextState.nodes.findIndex((n) => n.id === nodeId);
+    if (idx === -1) return { ok: false, error: 'Node not found.' };
+
+    const existing = nextState.nodes[idx];
+    const name = String(patch.name || '').trim();
+    if (!name) return { ok: false, error: 'Upgrade name cannot be empty.' };
+
+    if (!Array.isArray(patch.levels) || patch.levels.length === 0) {
+      return { ok: false, error: 'An upgrade must have at least one level.' };
+    }
+
+    const cleanLevels = [];
+    for (let i = 0; i < patch.levels.length; i++) {
+      const lvl = patch.levels[i];
+      const cost = Math.round(Number(lvl.cost));
+      const effect = String(lvl.effect || '').trim();
+      if (!Number.isFinite(cost) || cost < 0) {
+        return { ok: false, error: `Level ${i + 1} cost must be 0 or greater.` };
+      }
+      if (!effect) {
+        return { ok: false, error: `Level ${i + 1} effect description cannot be empty.` };
+      }
+      const entry = { cost, effect };
+      if (lvl.title && String(lvl.title).trim()) entry.title = String(lvl.title).trim();
+      cleanLevels.push(entry);
+    }
+
+    const validIds = new Set(nextState.nodes.map((n) => n.id));
+    const cleanPrereqs = [];
+    const seenPrereqIds = new Set();
+    (patch.prerequisites || []).forEach((p) => {
+      const norm = normalizePrereq(p);
+      if (!norm || norm.nodeId === nodeId || !validIds.has(norm.nodeId)) return;
+      if (seenPrereqIds.has(norm.nodeId)) return;
+      seenPrereqIds.add(norm.nodeId);
+      const parent = nextState.nodes.find((n) => n.id === norm.nodeId);
+      const clampedMin = Math.max(1, Math.min(norm.minLevel, parent ? parent.levels.length : norm.minLevel));
+      cleanPrereqs.push({ nodeId: norm.nodeId, minLevel: clampedMin });
+    });
+
+    const nextExclusiveSet = new Set(
+      (patch.exclusiveWith || [])
+        .map((id) => String(id || '').trim())
+        .filter((id) => id && id !== nodeId && validIds.has(id))
+    );
+
+    const x = Number.isFinite(Number(patch.x)) ? Math.round(Number(patch.x)) : existing.x;
+    const y = Number.isFinite(Number(patch.y)) ? Math.round(Number(patch.y)) : existing.y;
+    const vis = ['visible', 'mystery', 'hidden'].includes(patch.visibility)
+      ? patch.visibility
+      : existing.visibility || 'visible';
+    const prereqMode = patch.prerequisiteMode === 'any' ? 'any' : 'all';
+
+    nextState.nodes[idx] = {
+      ...existing,
+      name,
+      icon: String(patch.icon || '').trim() || 'sparkles',
+      description: String(patch.description || '').trim(),
+      x,
+      y,
+      visibility: vis,
+      prerequisites: cleanPrereqs,
+      prerequisiteMode: prereqMode,
+      exclusiveWith: Array.from(nextExclusiveSet),
+      levels: cleanLevels,
+      currentLevel: Math.min(existing.currentLevel || 0, cleanLevels.length),
+    };
+
+    // Keep exclusiveWith symmetric across all other nodes
+    nextState.nodes.forEach((other) => {
+      if (other.id === nodeId) return;
+      const otherSet = new Set(other.exclusiveWith || []);
+      if (nextExclusiveSet.has(other.id)) {
+        otherSet.add(nodeId);
+      } else {
+        otherSet.delete(nodeId);
+      }
+      other.exclusiveWith = Array.from(otherSet);
+    });
+
+    // Also clamp any child node's minLevel referencing this node if levels shrank
+    nextState.nodes.forEach((other) => {
+      if (other.id === nodeId) return;
+      other.prerequisites = (other.prerequisites || [])
+        .map(normalizePrereq)
+        .filter(Boolean)
+        .map((p) =>
+          p.nodeId === nodeId
+            ? { nodeId: p.nodeId, minLevel: Math.min(p.minLevel, cleanLevels.length) }
+            : p
+        );
+    });
+
+    return { ok: true, state: nextState };
+  }
+
+  /**
+   * Duplicates an existing node cleanly offset on the grid.
+   */
+  function duplicateNode(state, nodeId) {
+    const nextState = clone(state);
+    const source = nextState.nodes.find((n) => n.id === nodeId);
+    if (!source) return { ok: false, error: 'Node not found.' };
+
+    const grid = nextState.gridSize || 40;
+    const newId = generateUniqueNodeId(nextState, `${source.id}-copy`);
+    const copy = clone(source);
+    copy.id = newId;
+    copy.name = `${source.name} (Copy)`;
+    copy.x = Math.round((source.x + grid) / grid) * grid;
+    copy.y = Math.round((source.y + grid) / grid) * grid;
+    copy.currentLevel = 0;
+    copy.exclusiveWith = [];
+
+    nextState.nodes.push(copy);
+    return { ok: true, state: nextState, nodeId: newId };
+  }
+
+  /**
+   * Deletes a node and strips dangling references from other nodes.
+   */
+  function deleteNode(state, nodeId) {
+    const nextState = clone(state);
+    const exists = nextState.nodes.some((n) => n.id === nodeId);
+    if (!exists) return { ok: false, error: 'Node not found.' };
+
+    nextState.nodes = nextState.nodes
+      .filter((n) => n.id !== nodeId)
+      .map((n) => ({
+        ...n,
+        prerequisites: (n.prerequisites || [])
+          .map(normalizePrereq)
+          .filter((p) => p && p.nodeId !== nodeId),
+        exclusiveWith: (n.exclusiveWith || []).filter((exId) => exId !== nodeId),
+      }));
+
+    return { ok: true, state: nextState };
+  }
+
+  /**
+   * Updates campaign-level metadata (name, subtitle, currency, gridSize).
+   */
+  function updateCampaignSettings(state, settings) {
+    const nextState = clone(state);
+    const name = String(settings.campaignName || '').trim();
+    if (!name) return { ok: false, error: 'Campaign name cannot be empty.' };
+
+    const currency = String(settings.currencyName || '').trim() || 'gp';
+    const grid = Math.round(Number(settings.gridSize));
+    if (!Number.isFinite(grid) || grid < 10 || grid > 200) {
+      return { ok: false, error: 'Grid snap size must be between 10 and 200 px.' };
+    }
+
+    nextState.campaignName = name;
+    nextState.subtitle = String(settings.subtitle || '').trim();
+    nextState.currencyName = currency;
+    nextState.gridSize = grid;
+    return { ok: true, state: nextState };
+  }
+
   ST.Engine = {
     evaluateTree,
     purchaseNextLevel,
@@ -423,5 +643,10 @@
     adjustGold,
     setNodeVisibility,
     moveNode,
+    createNode,
+    updateNode,
+    duplicateNode,
+    deleteNode,
+    updateCampaignSettings,
   };
 })(window);
