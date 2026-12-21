@@ -1161,6 +1161,7 @@ textarea {
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-primary);
+  white-space: pre-line;
 }
 
 .mystery-box {
@@ -1184,6 +1185,7 @@ textarea {
   margin: 0;
   font-size: 12.5px;
   line-height: 1.45;
+  white-space: pre-line;
 }
 
 /* DM Action Box in Drawer Footer */
@@ -1398,6 +1400,7 @@ textarea {
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--text-secondary);
+  white-space: pre-line;
 }
 
 /* History Ledger */

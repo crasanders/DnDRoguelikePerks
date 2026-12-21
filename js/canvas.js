@@ -732,7 +732,7 @@
           .filter(Boolean)
           .join(' ');
 
-        const displayName = isMystery ? 'Unknown Upgrade' : node.name;
+        const displayName = isMystery ? '???' : node.name;
         const displayIcon = isMystery ? ST.Icons.render('circle-help', 20) : ST.Icons.render(node.icon, 20);
 
         let rankBadge = `${ev.currentLevel}/${ev.maxLevel}`;

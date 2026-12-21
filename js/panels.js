@@ -65,7 +65,7 @@
     const headerIcon = isMystery
       ? ST.Icons.render('circle-help', 22)
       : ST.Icons.render(node.icon, 22);
-    const headerTitle = isMystery ? 'Unknown Upgrade' : node.name;
+    const headerTitle = isMystery ? '???' : node.name;
 
     // Prerequisites block
     let prereqHtml = '';
@@ -86,7 +86,7 @@
         .map((p) => {
           const parentEval = evalResult.evaluatedMap.get(p.nodeId);
           const parentName =
-            parentEval && parentEval.isMysteryForViewer ? 'Unknown Upgrade' : p.parentName;
+            parentEval && parentEval.isMysteryForViewer ? '???' : p.parentName;
           const icon = p.met ? ST.Icons.render('check', 13) : ST.Icons.render('lock', 13);
           return `
             <button type="button" class="rel-chip ${p.met ? 'is-met' : 'is-unmet'}" data-jump-node="${escapeHtml(
@@ -115,7 +115,7 @@
         .map((otherId) => {
           const otherEv = evalResult.evaluatedMap.get(otherId);
           if (!otherEv || otherEv.isHiddenForViewer) return '';
-          const otherName = otherEv.isMysteryForViewer ? 'Unknown Upgrade' : otherEv.node.name;
+          const otherName = otherEv.isMysteryForViewer ? '???' : otherEv.node.name;
           const picked = otherEv.currentLevel > 0;
           return `
             <button type="button" class="rel-chip rel-chip--exclusive ${
