@@ -52,7 +52,7 @@
     const canManageSession = Boolean(options && options.canManageSession);
     const canEditStructure = Boolean(options && options.canEditStructure);
     const ev = evalResult.evaluatedMap.get(nodeId);
-    if (!ev) {
+    if (!ev || ev.isHiddenForViewer) {
       container.innerHTML = '';
       return;
     }
@@ -69,9 +69,11 @@
 
     // Prerequisites block
     let prereqHtml = '';
-    const validPrereqs = (ev.prereqDetails || []).filter(
-      (p) => p && p.nodeId && Number.isFinite(p.minLevel) && p.minLevel >= 1
-    );
+    const validPrereqs = (ev.prereqDetails || []).filter((p) => {
+      if (!p || !p.nodeId || !Number.isFinite(p.minLevel) || p.minLevel < 1) return false;
+      const parentEval = evalResult.evaluatedMap.get(p.nodeId);
+      return !(parentEval && parentEval.isHiddenForViewer);
+    });
     if (validPrereqs.length > 0) {
       const modeLabel =
         validPrereqs.length > 1
@@ -141,12 +143,15 @@
     // Levels list
     let levelsHtml = '';
     if (isMystery) {
+      const hasHint = Boolean(node.revealRequirement);
       levelsHtml = `
         <div class="mystery-box">
           ${ST.Icons.render('circle-help', 24)}
           <div>
-            <div class="mystery-title">Details Hidden</div>
-            <p class="mystery-text">Unlock this node's prerequisites to reveal its upgrade levels and gold costs.</p>
+            <div class="mystery-title">${hasHint ? 'Requirement to Reveal' : 'Details Hidden'}</div>
+            <p class="mystery-text">${escapeHtml(
+              hasHint ? node.revealRequirement : 'This upgrade has not been revealed yet.'
+            )}</p>
           </div>
         </div>
       `;
@@ -185,14 +190,11 @@
             }">Next</span>`;
           }
 
-          const titleText = lvl.title ? ` — ${escapeHtml(lvl.title)}` : '';
-
           return `
             <div class="${cardClass}">
               <div class="level-card-header">
                 <div class="level-card-title">
                   <span class="level-num">Lv ${rank}</span>
-                  <span class="level-subtitle">${titleText}</span>
                   ${statusTag}
                 </div>
                 <span class="level-cost ${
@@ -320,12 +322,6 @@
           }
         </div>
 
-        ${
-          !isMystery && node.description
-            ? `<p class="drawer-description">${escapeHtml(node.description)}</p>`
-            : ''
-        }
-
         ${prereqHtml}
         ${exclHtml}
         ${levelsHtml}
@@ -353,7 +349,7 @@
               )}</div>
               <div class="perk-summary-head">
                 <div class="perk-summary-name">${escapeHtml(p.node.name)}</div>
-                <div class="perk-summary-lvl">${escapeHtml(p.title)}</div>
+                <div class="perk-summary-lvl">Level ${p.currentLevel}</div>
               </div>
               <span class="perk-summary-rank ${p.isMaxed ? 'is-maxed' : ''}">${
                 p.isMaxed ? 'MAX' : `${p.currentLevel}/${p.maxLevel}`
@@ -407,9 +403,13 @@
     `;
   }
 
-  function renderHistoryDrawer(container, state) {
+  function renderHistoryDrawer(container, state, evalResult) {
     const currency = state.currencyName || 'gp';
-    const items = state.history || [];
+    const items = (state.history || []).filter((evt) => {
+      if (!evt.nodeId || !evalResult) return true;
+      const ev = evalResult.evaluatedMap.get(evt.nodeId);
+      return !(ev && (ev.isHiddenForViewer || ev.isMysteryForViewer));
+    });
 
     const rows =
       items.length === 0
@@ -489,9 +489,173 @@
     `;
   }
 
+  function renderAdminCostsDrawer(container, state, evalResult, options) {
+    const currency = state.currencyName || 'gp';
+    const sortBy = (options && options.sortBy) || 'cost-desc';
+    const nodes = state.nodes || [];
+
+    let grandTotal = 0;
+    let remainingTotal = 0;
+    let totalLevels = 0;
+    let purchasedLevels = 0;
+
+    const breakdowns = nodes.map((node) => {
+      const ev = evalResult.evaluatedMap.get(node.id);
+      const levels = node.levels || [];
+      const currentLevel = ev ? ev.currentLevel : node.currentLevel || 0;
+      let nodeTotal = 0;
+      let nodeRemaining = 0;
+
+      levels.forEach((lvl, idx) => {
+        const c = Number(lvl.cost) || 0;
+        nodeTotal += c;
+        if (idx + 1 > currentLevel) {
+          nodeRemaining += c;
+        }
+      });
+
+      grandTotal += nodeTotal;
+      remainingTotal += nodeRemaining;
+      totalLevels += levels.length;
+      purchasedLevels += currentLevel;
+
+      return {
+        node,
+        ev,
+        levels,
+        currentLevel,
+        nodeTotal,
+        nodeRemaining,
+        isExclusive: Boolean(ev && ev.exclusiveIds && ev.exclusiveIds.length > 0),
+      };
+    });
+
+    const sorted = breakdowns.slice().sort((a, b) => {
+      if (sortBy === 'cost-asc') return a.nodeTotal - b.nodeTotal || a.node.name.localeCompare(b.node.name);
+      if (sortBy === 'name') return a.node.name.localeCompare(b.node.name);
+      return b.nodeTotal - a.nodeTotal || a.node.name.localeCompare(b.node.name);
+    });
+
+    const sortBtns = [
+      { id: 'cost-desc', label: 'Highest' },
+      { id: 'cost-asc', label: 'Lowest' },
+      { id: 'name', label: 'A–Z' },
+    ]
+      .map(
+        (s) =>
+          `<button type="button" class="vis-btn ${
+            sortBy === s.id ? 'is-active' : ''
+          }" data-action="set-costs-sort" data-sort="${s.id}">${s.label}</button>`
+      )
+      .join('');
+
+    const cardsHtml =
+      sorted.length === 0
+        ? `<div class="empty-state">No upgrades in this tree yet.</div>`
+        : sorted
+            .map((item) => {
+              const pct = grandTotal > 0 ? Math.round((item.nodeTotal / grandTotal) * 1000) / 10 : 0;
+              const visBadge =
+                item.node.visibility && item.node.visibility !== 'visible'
+                  ? `<span class="cost-tag cost-tag--muted">${escapeHtml(item.node.visibility)}</span>`
+                  : '';
+              const exclBadge = item.isExclusive
+                ? `<span class="cost-tag cost-tag--rose">exclusive</span>`
+                : '';
+
+              const lvlPills = item.levels
+                .map((lvl, idx) => {
+                  const rank = idx + 1;
+                  const paid = rank <= item.currentLevel;
+                  return `<span class="cost-lvl-pill ${paid ? 'is-paid' : ''}">Lv ${rank}: ${escapeHtml(
+                    formatGold(lvl.cost, currency)
+                  )}</span>`;
+                })
+                .join('');
+
+              return `
+                <button type="button" class="cost-card" data-jump-node="${escapeHtml(item.node.id)}">
+                  <div class="cost-card-top">
+                    <div class="cost-card-left">
+                      <div class="cost-card-icon">${ST.Icons.render(item.node.icon, 16)}</div>
+                      <div class="cost-card-title-wrap">
+                        <div class="cost-card-name">${escapeHtml(item.node.name)}</div>
+                        <div class="cost-card-meta">
+                          <span>${item.currentLevel}/${item.levels.length} lv</span>
+                          <span>·</span>
+                          <span>${pct}% of total</span>
+                          ${visBadge}
+                          ${exclBadge}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="cost-card-total">${escapeHtml(formatGold(item.nodeTotal, currency))}</div>
+                  </div>
+                  <div class="cost-share-track">
+                    <div class="cost-share-fill" style="width:${Math.min(100, pct)}%;"></div>
+                  </div>
+                  <div class="cost-levels-row">${lvlPills}</div>
+                </button>
+              `;
+            })
+            .join('');
+
+    const exclNote =
+      evalResult.exclusionLinks && evalResult.exclusionLinks.length > 0
+        ? `<div class="cost-excl-note">Note: Total sums all upgrades, including mutually exclusive branches.</div>`
+        : '';
+
+    container.innerHTML = `
+      <div class="drawer-header">
+        <div class="drawer-title-group">
+          <div class="drawer-icon drawer-icon--affordable">${ST.Icons.render('coins', 20)}</div>
+          <div>
+            <div class="drawer-category">Admin Economy Overview</div>
+            <h2 class="drawer-title">Upgrade Costs</h2>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" data-action="close-drawer" aria-label="Close panel">
+          ${ST.Icons.render('x', 18)}
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-label">Total Cost (All)</div>
+            <div class="stat-val stat-val--amber">${escapeHtml(formatGold(grandTotal, currency))}</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Unpurchased Cost</div>
+            <div class="stat-val">${escapeHtml(formatGold(remainingTotal, currency))}</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Upgrades</div>
+            <div class="stat-val">${nodes.length} <span class="stat-sub">nodes</span></div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Total Levels</div>
+            <div class="stat-val">${purchasedLevels} <span class="stat-sub">/ ${totalLevels}</span></div>
+          </div>
+        </div>
+
+        ${exclNote}
+
+        <div class="detail-section">
+          <div class="costs-sort-row">
+            <div class="detail-section-label" style="margin:0;">Per-Upgrade Breakdown</div>
+            <div class="vis-segmented">${sortBtns}</div>
+          </div>
+          <div class="cost-list">${cardsHtml}</div>
+        </div>
+      </div>
+    `;
+  }
+
   ST.Panels = {
     renderNodeDetailDrawer,
     renderActivePerksDrawer,
     renderHistoryDrawer,
+    renderAdminCostsDrawer,
   };
 })(window);

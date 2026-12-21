@@ -14,7 +14,8 @@
     let isAdminSignedIn = false;
     let adminEmail = '';
     let previewAsPlayer = false;
-    let activeDrawer = null; // null | { type: 'node', nodeId } | { type: 'perks' } | { type: 'history' }
+    let activeDrawer = null; // null | { type: 'node', nodeId } | { type: 'perks' } | { type: 'history' } | { type: 'costs' }
+    let costsSortMode = 'cost-desc';
     let didInitialFit = false;
     let isSaving = false;
 
@@ -28,6 +29,8 @@
     const dmToolbarEl = document.getElementById('dm-toolbar');
     const roleBadgeEl = document.getElementById('role-badge');
     const adminAddNodeBtn = document.getElementById('admin-add-node-btn');
+    const adminArrangeBtn = document.getElementById('admin-arrange-btn');
+    const adminCostsBtn = document.getElementById('admin-costs-btn');
     const adminSettingsBtn = document.getElementById('admin-settings-btn');
     const dmJsonBtn = document.getElementById('dm-json-btn');
     const dmPreviewBtn = document.getElementById('dm-preview-btn');
@@ -114,16 +117,35 @@
       }
     }
 
-    function showToast(message, tone) {
+    function showToast(message, tone, action) {
       const el = document.createElement('div');
       el.className = `toast toast--${tone || 'info'}`;
-      el.textContent = message;
-      toastContainerEl.appendChild(el);
-      requestAnimationFrame(() => el.classList.add('is-visible'));
-      global.setTimeout(() => {
+      const msgSpan = document.createElement('span');
+      msgSpan.textContent = message;
+      el.appendChild(msgSpan);
+
+      let dismissTimer = null;
+      function dismiss() {
+        if (dismissTimer) clearTimeout(dismissTimer);
         el.classList.remove('is-visible');
         global.setTimeout(() => el.remove(), 220);
-      }, 2800);
+      }
+
+      if (action && action.label && typeof action.onClick === 'function') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'toast-action-btn';
+        btn.textContent = action.label;
+        btn.addEventListener('click', () => {
+          action.onClick();
+          dismiss();
+        });
+        el.appendChild(btn);
+      }
+
+      toastContainerEl.appendChild(el);
+      requestAnimationFrame(() => el.classList.add('is-visible'));
+      dismissTimer = global.setTimeout(dismiss, action ? 6000 : 2800);
     }
 
     // Visual Admin Node Editor (mounted inside side drawer when Admin edits a node)
@@ -235,8 +257,8 @@
       }
 
       if (activeDrawer.type === 'node') {
-        const exists = state.nodes.some((n) => n.id === activeDrawer.nodeId);
-        if (!exists) {
+        const ev = evalResult.evaluatedMap.get(activeDrawer.nodeId);
+        if (!ev || ev.isHiddenForViewer) {
           closeDrawer();
           return;
         }
@@ -254,7 +276,16 @@
         ST.Panels.renderActivePerksDrawer(drawerEl, state, evalResult);
       } else if (activeDrawer.type === 'history') {
         adminEditor.clear();
-        ST.Panels.renderHistoryDrawer(drawerEl, state);
+        ST.Panels.renderHistoryDrawer(drawerEl, state, evalResult);
+      } else if (activeDrawer.type === 'costs') {
+        if (!canEditStructure()) {
+          closeDrawer();
+          return;
+        }
+        adminEditor.clear();
+        ST.Panels.renderAdminCostsDrawer(drawerEl, state, evalResult, {
+          sortBy: costsSortMode,
+        });
       }
       drawerEl.classList.add('is-open');
     }
@@ -294,6 +325,16 @@
 
       if (adminAddNodeBtn) {
         adminAddNodeBtn.classList.toggle('hidden', !structureEdit);
+      }
+      if (adminArrangeBtn) {
+        adminArrangeBtn.classList.toggle('hidden', !structureEdit);
+      }
+      if (adminCostsBtn) {
+        adminCostsBtn.classList.toggle('hidden', !structureEdit);
+        adminCostsBtn.classList.toggle(
+          'is-active',
+          Boolean(activeDrawer && activeDrawer.type === 'costs')
+        );
       }
       if (adminSettingsBtn) {
         adminSettingsBtn.classList.toggle('hidden', !structureEdit);
@@ -411,6 +452,12 @@
         if (res.ok) {
           commitSessionState(res.state, { silent: true });
         }
+      } else if (action === 'set-costs-sort') {
+        const sort = actionBtn.getAttribute('data-sort');
+        if (sort) {
+          costsSortMode = sort;
+          renderDrawer();
+        }
       }
     });
 
@@ -439,6 +486,41 @@
       adminAddNodeBtn.addEventListener('click', () => {
         const center = canvas.getViewportCenterWorld();
         createAndEditNodeAt(center.x, center.y);
+      });
+    }
+
+    if (adminArrangeBtn) {
+      adminArrangeBtn.addEventListener('click', async () => {
+        if (!canEditStructure() || !state) return;
+        const res = ST.Engine.autoArrangeNodes(state);
+        if (!res.ok) return;
+        const prevPositions = res.previousPositions;
+        await commitFullState(res.state, { silent: true });
+        requestAnimationFrame(() => canvas.fitToView(true));
+        showToast('Nodes auto-arranged', 'success', {
+          label: 'Undo',
+          onClick() {
+            if (!canEditStructure() || !state) return;
+            const restored = ST.Engine.restoreNodePositions(state, prevPositions);
+            if (restored.ok) {
+              commitFullState(restored.state, { toast: 'Previous layout restored' });
+              requestAnimationFrame(() => canvas.fitToView(true));
+            }
+          },
+        });
+      });
+    }
+
+    if (adminCostsBtn) {
+      adminCostsBtn.addEventListener('click', () => {
+        if (!canEditStructure()) return;
+        if (activeDrawer && activeDrawer.type === 'costs') {
+          closeDrawer();
+        } else {
+          if (!adminEditor.confirmDiscardIfDirty()) return;
+          activeDrawer = { type: 'costs' };
+          renderAll();
+        }
       });
     }
 

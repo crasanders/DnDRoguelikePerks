@@ -100,9 +100,6 @@
             cost: Number.isFinite(cost) && cost >= 0 ? Math.round(cost) : 0,
             effect: typeof lvl.effect === 'string' ? lvl.effect.trim() : '',
           };
-          if (typeof lvl.title === 'string' && lvl.title.trim()) {
-            entry.title = lvl.title.trim();
-          }
           normalizedLevels.push(entry);
         });
       }
@@ -185,13 +182,14 @@
         id,
         name: typeof node.name === 'string' ? node.name.trim() : id,
         icon: typeof node.icon === 'string' && node.icon.trim() ? node.icon.trim() : 'sparkles',
-        description: typeof node.description === 'string' ? node.description.trim() : '',
         x: Number.isFinite(x) ? Math.round(x) : 0,
         y: Number.isFinite(y) ? Math.round(y) : 0,
         currentLevel: Number.isInteger(currentLevelRaw)
           ? Math.max(0, Math.min(currentLevelRaw, normalizedLevels.length))
           : 0,
         visibility: VALID_VISIBILITY.has(visibility) ? visibility : 'visible',
+        revealRequirement:
+          typeof node.revealRequirement === 'string' ? node.revealRequirement.trim() : '',
         prerequisites: normalizedPrereqs,
         prerequisiteMode: VALID_PREREQ_MODE.has(prerequisiteMode) ? prerequisiteMode : 'all',
         exclusiveWith: Array.from(new Set(normalizedExclusive)),
@@ -279,11 +277,11 @@
           id: n.id,
           name: n.name,
           icon: n.icon,
-          description: n.description,
           x: n.x,
           y: n.y,
           currentLevel: n.currentLevel,
           visibility: n.visibility,
+          ...(n.revealRequirement ? { revealRequirement: n.revealRequirement } : {}),
           prerequisites: (n.prerequisites || [])
             .map((p) => {
               if (typeof p === 'string' && p.trim()) return p.trim();

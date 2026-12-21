@@ -157,7 +157,306 @@
       return { x: node.x, y: node.y };
     }
 
-    function computeEdgePath(fromNode, toNode) {
+    function rectHitsPoint(box, x, y, pad) {
+      const p = pad || 0;
+      return (
+        x >= box.x - p &&
+        x <= box.x + NODE_W + p &&
+        y >= box.y - p &&
+        y <= box.y + NODE_H + p
+      );
+    }
+
+    function segmentHitsBox(x1, y1, x2, y2, box, pad) {
+      const p = pad || 0;
+      const left = box.x - p;
+      const right = box.x + NODE_W + p;
+      const top = box.y - p;
+      const bottom = box.y + NODE_H + p;
+
+      const minX = Math.min(x1, x2);
+      const maxX = Math.max(x1, x2);
+      const minY = Math.min(y1, y2);
+      const maxY = Math.max(y1, y2);
+      if (maxX < left || minX > right || maxY < top || minY > bottom) return false;
+
+      // Orthogonal fast path
+      if (Math.abs(x1 - x2) < 0.5 || Math.abs(y1 - y2) < 0.5) return true;
+
+      // Sample along general segment
+      const steps = 16;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const x = x1 + (x2 - x1) * t;
+        const y = y1 + (y2 - y1) * t;
+        if (x >= left && x <= right && y >= top && y <= bottom) return true;
+      }
+      return false;
+    }
+
+    function bezierHitsObstacles(sx, sy, c1x, c1y, c2x, c2y, ex, ey, obstacles, pad) {
+      if (!obstacles.length) return false;
+      const samples = 28;
+      for (let i = 1; i < samples; i++) {
+        const t = i / samples;
+        const mt = 1 - t;
+        const x =
+          mt * mt * mt * sx +
+          3 * mt * mt * t * c1x +
+          3 * mt * t * t * c2x +
+          t * t * t * ex;
+        const y =
+          mt * mt * mt * sy +
+          3 * mt * mt * t * c1y +
+          3 * mt * t * t * c2y +
+          t * t * t * ey;
+        for (let j = 0; j < obstacles.length; j++) {
+          if (rectHitsPoint(obstacles[j], x, y, pad)) return true;
+        }
+      }
+      return false;
+    }
+
+    function buildRoundedPolyline(rawPoints, radius) {
+      // Remove duplicate consecutive points and collinear middle points
+      const pts = [];
+      for (let i = 0; i < rawPoints.length; i++) {
+        const p = rawPoints[i];
+        if (pts.length > 0) {
+          const prev = pts[pts.length - 1];
+          if (Math.hypot(p.x - prev.x, p.y - prev.y) < 1) continue;
+        }
+        pts.push(p);
+      }
+
+      const cleaned = [];
+      for (let i = 0; i < pts.length; i++) {
+        if (cleaned.length >= 2) {
+          const a = cleaned[cleaned.length - 2];
+          const b = cleaned[cleaned.length - 1];
+          const c = pts[i];
+          const sameX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - c.x) < 0.5;
+          const sameY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - c.y) < 0.5;
+          if (sameX || sameY) {
+            cleaned[cleaned.length - 1] = c;
+            continue;
+          }
+        }
+        cleaned.push(pts[i]);
+      }
+
+      if (cleaned.length < 2) return '';
+      if (cleaned.length === 2) {
+        return `M ${cleaned[0].x} ${cleaned[0].y} L ${cleaned[1].x} ${cleaned[1].y}`;
+      }
+
+      let d = `M ${cleaned[0].x} ${cleaned[0].y}`;
+      for (let i = 1; i < cleaned.length - 1; i++) {
+        const prev = cleaned[i - 1];
+        const curr = cleaned[i];
+        const next = cleaned[i + 1];
+        const v1x = curr.x - prev.x;
+        const v1y = curr.y - prev.y;
+        const v2x = next.x - curr.x;
+        const v2y = next.y - curr.y;
+        const len1 = Math.hypot(v1x, v1y);
+        const len2 = Math.hypot(v2x, v2y);
+        const r = Math.min(radius, len1 / 2, len2 / 2);
+
+        const p1x = curr.x - (v1x / len1) * r;
+        const p1y = curr.y - (v1y / len1) * r;
+        const p2x = curr.x + (v2x / len2) * r;
+        const p2y = curr.y + (v2y / len2) * r;
+
+        d += ` L ${p1x} ${p1y} Q ${curr.x} ${curr.y} ${p2x} ${p2y}`;
+      }
+      const last = cleaned[cleaned.length - 1];
+      d += ` L ${last.x} ${last.y}`;
+      return d;
+    }
+
+    function polylineHitsObstacles(pts, obstacles, pad) {
+      for (let i = 0; i < pts.length - 1; i++) {
+        for (let j = 0; j < obstacles.length; j++) {
+          if (segmentHitsBox(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, obstacles[j], pad)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+      // Ignore segments sharing an endpoint
+      if (
+        (Math.abs(ax - cx) < 1 && Math.abs(ay - cy) < 1) ||
+        (Math.abs(ax - dx) < 1 && Math.abs(ay - dy) < 1) ||
+        (Math.abs(bx - cx) < 1 && Math.abs(by - cy) < 1) ||
+        (Math.abs(bx - dx) < 1 && Math.abs(by - dy) < 1)
+      ) {
+        return false;
+      }
+      const d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+      const d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+      const d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      const d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+      return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
+        ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    }
+
+    function countPolylineCrossings(pts, existingSegments) {
+      if (!existingSegments || existingSegments.length === 0) return 0;
+      let count = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        for (let j = 0; j < existingSegments.length; j++) {
+          const s = existingSegments[j];
+          if (segmentsIntersect(a.x, a.y, b.x, b.y, s.x1, s.y1, s.x2, s.y2)) {
+            count++;
+          }
+        }
+      }
+      return count;
+    }
+
+    function routeAroundObstacles(
+      fromBox,
+      toBox,
+      sx,
+      sy,
+      ex,
+      ey,
+      isDown,
+      obstacles,
+      laneUsage,
+      routedSegments
+    ) {
+      const pad = 12;
+      const dir = isDown ? 1 : -1;
+      const stub = 26;
+      const y1 = sy + dir * stub;
+      const y2 = ey - dir * stub;
+      const minY = Math.min(y1, y2);
+      const maxY = Math.max(y1, y2);
+
+      // Obstacles that lie vertically between source and target channels
+      const midObs = obstacles.filter(
+        (b) => b.y + NODE_H + pad >= minY && b.y - pad <= maxY
+      );
+
+      // Build candidate X lanes:
+      // 1) Midpoints of horizontal gaps between sorted obstacles
+      // 2) Flanks outside blocking obstacles and outside all obstacles
+      const candidateXs = new Set();
+      const midX = (sx + ex) / 2;
+      candidateXs.add(sx);
+      candidateXs.add(ex);
+      candidateXs.add(midX);
+
+      const sortedMid = midObs.slice().sort((a, b) => a.x - b.x);
+      for (let i = 0; i < sortedMid.length; i++) {
+        candidateXs.add(sortedMid[i].x - 28);
+        candidateXs.add(sortedMid[i].x + NODE_W + 28);
+        if (i > 0) {
+          const gapLeft = sortedMid[i - 1].x + NODE_W;
+          const gapRight = sortedMid[i].x;
+          if (gapRight - gapLeft >= 24) {
+            candidateXs.add((gapLeft + gapRight) / 2);
+          }
+        }
+      }
+
+      if (midObs.length > 0) {
+        const outerLeft = Math.min(...midObs.map((b) => b.x)) - 34;
+        const outerRight = Math.max(...midObs.map((b) => b.x + NODE_W)) + 34;
+        candidateXs.add(outerLeft);
+        candidateXs.add(outerRight);
+      }
+
+      // Check also all obstacles' outer flanks as guaranteed-clear fallback
+      if (obstacles.length > 0) {
+        candidateXs.add(Math.min(...obstacles.map((b) => b.x)) - 42);
+        candidateXs.add(Math.max(...obstacles.map((b) => b.x + NODE_W)) + 42);
+      }
+
+      // Evaluate candidate lanes
+      let bestPts = null;
+      let bestScore = Infinity;
+      let bestLaneKey = null;
+
+      candidateXs.forEach((rawLaneX) => {
+        const laneKey = Math.round(rawLaneX / 16) * 16;
+        const usedCount = laneUsage.get(laneKey) || 0;
+        const stagger = usedCount === 0 ? 0 : (usedCount % 2 === 1 ? 1 : -1) * Math.ceil(usedCount / 2) * 10;
+        const laneX = rawLaneX + stagger;
+
+        const pts = [
+          { x: sx, y: sy },
+          { x: sx, y: y1 },
+          { x: laneX, y: y1 },
+          { x: laneX, y: y2 },
+          { x: ex, y: y2 },
+          { x: ex, y: ey },
+        ];
+
+        if (!polylineHitsObstacles(pts, obstacles, pad)) {
+          const crossings = countPolylineCrossings(pts, routedSegments);
+          const totalLen =
+            crossings * 10000 +
+            Math.abs(laneX - sx) +
+            Math.abs(y2 - y1) +
+            Math.abs(ex - laneX) +
+            usedCount * 18;
+          if (totalLen < bestScore) {
+            bestScore = totalLen;
+            bestPts = pts;
+            bestLaneKey = laneKey;
+          }
+        }
+      });
+
+      // Fallback if horizontal channel y1 or y2 itself clipped a node on same row: widen outer flank
+      if (!bestPts) {
+        const safeLeft =
+          Math.min(fromBox.x, toBox.x, ...obstacles.map((b) => b.x)) - 44;
+        const safeRight =
+          Math.max(fromBox.x + NODE_W, toBox.x + NODE_W, ...obstacles.map((b) => b.x + NODE_W)) + 44;
+        const laneX = Math.abs(midX - safeLeft) <= Math.abs(midX - safeRight) ? safeLeft : safeRight;
+        bestPts = [
+          { x: sx, y: sy },
+          { x: sx, y: y1 },
+          { x: laneX, y: y1 },
+          { x: laneX, y: y2 },
+          { x: ex, y: y2 },
+          { x: ex, y: ey },
+        ];
+      }
+
+      if (bestLaneKey !== null) {
+        laneUsage.set(bestLaneKey, (laneUsage.get(bestLaneKey) || 0) + 1);
+      }
+
+      const d = buildRoundedPolyline(bestPts, 14);
+      // Record routed segments so subsequent bypasses avoid crossing this path
+      if (routedSegments) {
+        for (let i = 0; i < bestPts.length - 1; i++) {
+          routedSegments.push({
+            x1: bestPts[i].x,
+            y1: bestPts[i].y,
+            x2: bestPts[i + 1].x,
+            y2: bestPts[i + 1].y,
+          });
+        }
+      }
+      // Place badge on the long vertical corridor segment (index 2 -> 3)
+      const badgeX = bestPts[2].x;
+      const badgeY = (bestPts[2].y + bestPts[3].y) / 2;
+
+      return { d, midX: badgeX, midY: badgeY };
+    }
+
+    function computeEdgePath(fromNode, toNode, visibleBoxes, laneUsage, routedSegments) {
       const a = getNodePos(fromNode);
       const b = getNodePos(toNode);
       const ax = a.x + NODE_W / 2;
@@ -168,10 +467,15 @@
       const dx = bx - ax;
       const dy = by - ay;
 
-      let sx, sy, ex, ey, c1x, c1y, c2x, c2y;
+      const obstacles = visibleBoxes.filter(
+        (item) => item.id !== fromNode.id && item.id !== toNode.id
+      );
 
-      if (Math.abs(dx) > Math.abs(dy) * 1.45) {
-        // Horizontal flow
+      // Only use side-to-side horizontal ports when nodes are on roughly the same row
+      const isSameRow = Math.abs(dy) < NODE_H + 16;
+
+      if (isSameRow) {
+        let sx, sy, ex, ey;
         if (dx >= 0) {
           sx = a.x + NODE_W;
           sy = ay;
@@ -183,39 +487,118 @@
           ex = b.x + NODE_W;
           ey = by;
         }
-        const curve = Math.max(44, Math.abs(ex - sx) * 0.45);
-        c1x = sx + (dx >= 0 ? curve : -curve);
-        c1y = sy;
-        c2x = ex + (dx >= 0 ? -curve : curve);
-        c2y = ey;
-      } else {
-        // Vertical flow (standard top-to-bottom or bottom-to-top)
-        if (dy >= 0) {
-          sx = ax;
-          sy = a.y + NODE_H;
-          ex = bx;
-          ey = b.y;
-        } else {
-          sx = ax;
-          sy = a.y;
-          ex = bx;
-          ey = b.y + NODE_H;
+        const curve = Math.max(36, Math.abs(ex - sx) * 0.42);
+        const c1x = sx + (dx >= 0 ? curve : -curve);
+        const c1y = sy;
+        const c2x = ex + (dx >= 0 ? -curve : curve);
+        const c2y = ey;
+
+        if (!bezierHitsObstacles(sx, sy, c1x, c1y, c2x, c2y, ex, ey, obstacles, 10)) {
+          return {
+            d: `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${ex} ${ey}`,
+            midX: 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex,
+            midY: 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ey,
+          };
         }
-        const curve = Math.max(40, Math.abs(ey - sy) * 0.48);
-        c1x = sx;
-        c1y = sy + (dy >= 0 ? curve : -curve);
-        c2x = ex;
-        c2y = ey + (dy >= 0 ? -curve : curve);
+
+        // Route cleanly over the top channel of the row to bypass intermediate same-row nodes
+        const clearTop = Math.min(a.y, b.y) - 32;
+        const pts = [
+          { x: ax, y: a.y },
+          { x: ax, y: clearTop },
+          { x: bx, y: clearTop },
+          { x: bx, y: b.y },
+        ];
+        return {
+          d: buildRoundedPolyline(pts, 14),
+          midX: (ax + bx) / 2,
+          midY: clearTop,
+        };
       }
 
-      // Cubic Bezier midpoint at t = 0.5
-      const midX = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex;
-      const midY = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ey;
+      // Vertical flow (standard top-to-bottom or bottom-to-top)
+      const isDown = dy >= 0;
+      const sx = ax;
+      const sy = isDown ? a.y + NODE_H : a.y;
+      const ex = bx;
+      const ey = isDown ? b.y : b.y + NODE_H;
 
+      const curve = Math.max(40, Math.abs(ey - sy) * 0.48);
+      const c1x = sx;
+      const c1y = sy + (isDown ? curve : -curve);
+      const c2x = ex;
+      const c2y = ey + (isDown ? -curve : curve);
+
+      if (!bezierHitsObstacles(sx, sy, c1x, c1y, c2x, c2y, ex, ey, obstacles, 12)) {
+        const midX = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex;
+        const midY = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ey;
+        if (routedSegments) {
+          routedSegments.push({ x1: sx, y1: sy, x2: ex, y2: ey });
+        }
+        return {
+          d: `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${ex} ${ey}`,
+          midX,
+          midY,
+        };
+      }
+
+      // Obstacle detected: route cleanly through an unobstructed vertical channel
+      return routeAroundObstacles(
+        a,
+        b,
+        sx,
+        sy,
+        ex,
+        ey,
+        isDown,
+        obstacles,
+        laneUsage,
+        routedSegments
+      );
+    }
+
+    function computeExclusionPath(aNode, bNode, visibleBoxes) {
+      const a = getNodePos(aNode);
+      const b = getNodePos(bNode);
+      const left = a.x <= b.x ? a : b;
+      const right = a.x <= b.x ? b : a;
+      const obstacles = visibleBoxes.filter(
+        (item) => item.id !== aNode.id && item.id !== bNode.id
+      );
+
+      const sameRow = Math.abs(left.y - right.y) < NODE_H * 0.6;
+      if (sameRow && right.x >= left.x + NODE_W + 20) {
+        const sx = left.x + NODE_W;
+        const sy = left.y + NODE_H / 2;
+        const ex = right.x;
+        const ey = right.y + NODE_H / 2;
+        const directPts = [
+          { x: sx, y: sy },
+          { x: ex, y: ey },
+        ];
+        if (!polylineHitsObstacles(directPts, obstacles, 8)) {
+          return {
+            d: `M ${sx} ${sy} L ${ex} ${ey}`,
+            midX: (sx + ex) / 2,
+            midY: (sy + ey) / 2,
+          };
+        }
+      }
+
+      // Route above both nodes cleanly if separated by another node or different rows
+      const ax = left.x + NODE_W / 2;
+      const bx = right.x + NODE_W / 2;
+      const topY = Math.min(left.y, right.y) - 28;
+      const pts = [
+        { x: ax, y: left.y },
+        { x: ax, y: topY },
+        { x: bx, y: topY },
+        { x: bx, y: right.y },
+      ];
       return {
-        d: `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${ex} ${ey}`,
-        midX,
-        midY,
+        d: buildRoundedPolyline(pts, 12),
+        midX: (ax + bx) / 2,
+        midY: topY,
       };
     }
 
@@ -228,19 +611,24 @@
       const activeFocusId = hoveredNodeId || selectedNodeId;
       const parts = [];
 
+      // Collect all currently visible node bounding boxes for obstacle avoidance
+      const visibleBoxes = [];
+      currentState.nodes.forEach((n) => {
+        const ev = currentEval.evaluatedMap.get(n.id);
+        if (!ev || ev.isHiddenForViewer) return;
+        const pos = getNodePos(n);
+        visibleBoxes.push({ id: n.id, x: pos.x, y: pos.y });
+      });
+
+      const laneUsage = new Map();
+      const routedSegments = [];
+
       // Mutual exclusion links
       currentEval.exclusionLinks.forEach((link) => {
         const aNode = currentEval.nodeMap.get(link.aId);
         const bNode = currentEval.nodeMap.get(link.bId);
         if (!aNode || !bNode) return;
-        const a = getNodePos(aNode);
-        const b = getNodePos(bNode);
-        const ax = a.x + NODE_W / 2;
-        const ay = a.y + NODE_H / 2;
-        const bx = b.x + NODE_W / 2;
-        const by = b.y + NODE_H / 2;
-        const midX = (ax + bx) / 2;
-        const midY = (ay + by) / 2;
+        const geom = computeExclusionPath(aNode, bNode, visibleBoxes);
         const isHighlighted =
           activeFocusId === link.aId || activeFocusId === link.bId;
 
@@ -248,20 +636,30 @@
           `<g class="edge-exclusion ${link.resolved ? 'is-resolved' : ''} ${
             isHighlighted ? 'is-highlighted' : ''
           }">` +
-            `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" />` +
-            `<rect x="${midX - 18}" y="${midY - 10}" width="36" height="20" rx="6" class="edge-badge-bg edge-badge-bg--exclusive" />` +
-            `<text x="${midX}" y="${midY + 3.5}" text-anchor="middle" class="edge-badge-text edge-badge-text--exclusive">OR</text>` +
+            `<path d="${geom.d}" />` +
+            `<rect x="${geom.midX - 18}" y="${geom.midY - 10}" width="36" height="20" rx="6" class="edge-badge-bg edge-badge-bg--exclusive" />` +
+            `<text x="${geom.midX}" y="${geom.midY + 3.5}" text-anchor="middle" class="edge-badge-text edge-badge-text--exclusive">OR</text>` +
             `</g>`
         );
       });
 
-      // Prerequisite edges
-      currentEval.edges.forEach((edge) => {
+      // Prerequisite edges (route shorter direct edges first so long bypasses route around them without crossing)
+      const sortedEdges = currentEval.edges.slice().sort((e1, e2) => {
+        const f1 = currentEval.nodeMap.get(e1.fromId);
+        const t1 = currentEval.nodeMap.get(e1.toId);
+        const f2 = currentEval.nodeMap.get(e2.fromId);
+        const t2 = currentEval.nodeMap.get(e2.toId);
+        const d1 = f1 && t1 ? Math.abs(getNodePos(t1).y - getNodePos(f1).y) : 0;
+        const d2 = f2 && t2 ? Math.abs(getNodePos(t2).y - getNodePos(f2).y) : 0;
+        return d1 - d2;
+      });
+
+      sortedEdges.forEach((edge) => {
         const fromNode = currentEval.nodeMap.get(edge.fromId);
         const toNode = currentEval.nodeMap.get(edge.toId);
         if (!fromNode || !toNode) return;
 
-        const geom = computeEdgePath(fromNode, toNode);
+        const geom = computeEdgePath(fromNode, toNode, visibleBoxes, laneUsage, routedSegments);
         const isConnected =
           activeFocusId && (edge.fromId === activeFocusId || edge.toId === activeFocusId);
         const isDimmed = activeFocusId && !isConnected;
@@ -314,11 +712,11 @@
 
         const statusClass = isMystery ? 'node--mystery' : `node--${ev.status}`;
         const dmHiddenClass =
-          isDmView && ev.rawVisibility === 'hidden' && ev.currentLevel === 0
+          isDmView && ev.rawVisibility === 'hidden'
             ? 'node--dm-hidden'
             : '';
         const dmMysteryClass =
-          isDmView && ev.rawVisibility === 'mystery' && ev.currentLevel === 0
+          isDmView && ev.rawVisibility === 'mystery'
             ? 'node--dm-mystery'
             : '';
 
@@ -348,22 +746,21 @@
 
         let sublineHtml = '';
         if (isMystery) {
-          sublineHtml = `<span class="node-subline node-subline--muted">Meet prerequisites to reveal</span>`;
-        } else if (ev.status === 'maxed') {
-          const lastLvl = node.levels[ev.maxLevel - 1];
-          sublineHtml = `<span class="node-subline node-subline--maxed">${escapeHtml(
-            lastLvl.title || `Level ${ev.maxLevel}`
+          const mysteryHint = node.revealRequirement || 'Undiscovered upgrade';
+          sublineHtml = `<span class="node-subline node-subline--muted">${escapeHtml(
+            mysteryHint
           )}</span>`;
+        } else if (ev.status === 'maxed') {
+          sublineHtml = `<span class="node-subline node-subline--maxed">Level ${ev.maxLevel}</span>`;
         } else if (ev.status === 'excluded') {
           sublineHtml = `<span class="node-subline node-subline--excluded">Mutually excluded</span>`;
         } else if (ev.nextLevel) {
           const costClass = ev.canAffordNext && (ev.prereqsMet || ev.currentLevel > 0)
             ? 'node-cost--affordable'
             : 'node-cost--muted';
-          const nextTitle = ev.nextLevel.title ? ` · ${escapeHtml(ev.nextLevel.title)}` : '';
           sublineHtml = `<span class="node-subline"><span class="node-cost ${costClass}">${escapeHtml(
             formatGold(ev.nextCost, currency)
-          )}</span><span class="node-next-title">${nextTitle}</span></span>`;
+          )}</span></span>`;
         }
 
         // Segmented progress bar
@@ -375,7 +772,7 @@
 
         // DM / Admin visibility pill
         let dmTag = '';
-        if (isDmView && ev.rawVisibility !== 'visible' && ev.currentLevel === 0) {
+        if (isDmView && ev.rawVisibility !== 'visible') {
           dmTag = `<span class="node-dm-vis">${
             ev.rawVisibility === 'hidden' ? 'HIDDEN' : 'MYSTERY'
           }</span>`;

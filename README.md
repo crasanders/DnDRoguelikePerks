@@ -98,7 +98,6 @@ Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign 
       "id": "oath-vanguard",
       "name": "Doctrine: Vanguard",
       "icon": "shield",
-      "description": "A permanent martial commitment to resilience.",
       "x": 280,
       "y": 440,
       "currentLevel": 0,
@@ -112,7 +111,6 @@ Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign 
       "levels": [
         {
           "cost": 500,
-          "title": "Iron Phalanx",
           "effect": "All characters gain +1 AC and +5 maximum Hit Points."
         }
       ]
@@ -126,12 +124,12 @@ Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign 
 | :--- | :---: | :---: | :--- |
 | `id` | Yes | — | Unique string identifier used by prerequisites & exclusions. |
 | `name` | Yes | — | Display title of the upgrade. |
-| `levels` | Yes | — | Non-empty array of `{ cost, effect, title? }`. |
+| `levels` | Yes | — | Non-empty array of `{ cost, effect }`. |
 | `icon` | No | `"sparkles"` | Any [Lucide](https://lucide.dev/icons) icon name or `lucide.dev/icons/...` URL, any emoji (`"🧪"`), or any direct image URL. |
-| `description` | No | `""` | Overview text displayed above the level list. |
 | `x`, `y` | No | auto | Canvas coordinates in pixels (auto-updated when dragging in Admin mode). |
 | `currentLevel` | No | `0` | Currently purchased rank (`0` to `levels.length`). |
-| `visibility` | No | `"visible"` | `"visible"`, `"mystery"` (shown as `???` to players until prerequisites are met), or `"hidden"` (invisible to players until revealed). |
+| `visibility` | No | `"visible"` | `"visible"`, `"mystery"` (shown as `???` until the DM reveals it), or `"hidden"` (invisible to players until the DM explicitly reveals it). |
+| `revealRequirement` | No | `""` | Optional custom text shown to players on a `"mystery"` upgrade explaining how to uncover it. |
 | `prerequisites` | No | `[]` | Array of parent IDs (`"char-level"`) or `{ "nodeId": "char-level", "minLevel": 2 }`. |
 | `prerequisiteMode` | No | `"all"` | `"all"` (AND) or `"any"` (OR) when a node has multiple prerequisites. |
 | `exclusiveWith` | No | `[]` | Array of node IDs mutually exclusive with this node (applied symmetrically). |

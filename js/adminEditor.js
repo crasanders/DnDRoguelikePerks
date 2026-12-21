@@ -46,14 +46,14 @@
       id: node.id,
       name: node.name || '',
       icon: node.icon || 'sparkles',
-      description: node.description || '',
       x: Number(node.x || 0),
       y: Number(node.y || 0),
       visibility: node.visibility || 'visible',
+      revealRequirement: node.revealRequirement || '',
       prerequisites: prereqs,
       prerequisiteMode: node.prerequisiteMode === 'any' ? 'any' : 'all',
       exclusiveWith: Array.from(exclSet).filter((id) => state.nodes.some((n) => n.id === id)),
-      levels: clone(node.levels || [{ cost: 100, title: 'Level 1', effect: '' }]),
+      levels: clone(node.levels || [{ cost: 100, effect: '' }]),
     };
   }
 
@@ -228,19 +228,11 @@
           } title="Remove level">×</button>
                 </div>
               </div>
-              <div class="admin-grid-2">
-                <div class="field-group">
-                  <label class="field-label">Title (optional)</label>
-                  <input type="text" class="field-input field-input--sm" data-level-field="title" data-idx="${idx}" value="${escapeHtml(
-            lvl.title || ''
-          )}" placeholder="e.g. Level ${idx + 1}" />
-                </div>
-                <div class="field-group">
-                  <label class="field-label">Cost (${escapeHtml(currency)})</label>
-                  <input type="number" min="0" class="field-input field-input--sm" data-level-field="cost" data-idx="${idx}" value="${escapeHtml(
+              <div class="field-group">
+                <label class="field-label">Cost (${escapeHtml(currency)})</label>
+                <input type="number" min="0" class="field-input field-input--sm" data-level-field="cost" data-idx="${idx}" value="${escapeHtml(
             lvl.cost
           )}" />
-                </div>
               </div>
               <div class="field-group">
                 <label class="field-label">Effect</label>
@@ -376,16 +368,16 @@
                 )}" placeholder="circle-arrow-right, 🧪, or image URL" />
               </div>
 
-              <div class="field-group">
-                <label class="field-label">Description</label>
-                <textarea rows="2" class="field-textarea" data-node-field="description" placeholder="Short overview shown above upgrade levels">${escapeHtml(
-                  draft.description
-                )}</textarea>
-              </div>
-
               <div class="admin-inline-row">
                 <span class="field-label">Player Visibility</span>
                 <div class="vis-segmented">${visButtons}</div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label">Reveal Requirement (shown when Mystery)</label>
+                <input type="text" class="field-input field-input--sm" data-node-field="revealRequirement" value="${escapeHtml(
+                  draft.revealRequirement
+                )}" placeholder="e.g. Defeat the Crypt Warden" />
               </div>
 
               <div class="admin-grid-2">
@@ -590,7 +582,6 @@
           : 100;
         draft.levels.push({
           cost: nextCost,
-          title: `Level ${draft.levels.length + 1}`,
           effect: '',
         });
         dirty = true;

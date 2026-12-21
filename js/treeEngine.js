@@ -112,16 +112,10 @@
         (currentLevel > 0 || prereqsMet) &&
         state.availableGold >= nextCost;
 
-      // Visibility resolution
+      // Visibility resolution: hidden and mystery stay hidden/masked until explicitly revealed by the DM
       const rawVisibility = node.visibility || 'visible';
-      let playerHidden = false;
-      let playerMystery = false;
-
-      if (rawVisibility === 'hidden' && currentLevel === 0) {
-        playerHidden = true;
-      } else if (rawVisibility === 'mystery' && currentLevel === 0 && !prereqsMet) {
-        playerMystery = true;
-      }
+      const playerHidden = rawVisibility === 'hidden';
+      const playerMystery = rawVisibility === 'mystery';
 
       const isHiddenForViewer = !isDmView && playerHidden;
       const isMysteryForViewer = !isDmView && playerMystery;
@@ -206,17 +200,15 @@
 
     nodes.forEach((node) => {
       const ev = evaluatedMap.get(node.id);
-      if (!ev.isHiddenForViewer) {
-        totalRanksPossible += ev.maxLevel;
-      }
-      if (ev.currentLevel > 0) {
+      if (ev.isHiddenForViewer) return;
+      totalRanksPossible += ev.maxLevel;
+      if (ev.currentLevel > 0 && !ev.isMysteryForViewer) {
         totalRanksPurchased += ev.currentLevel;
         const currentLvlObj = node.levels[ev.currentLevel - 1];
         activePerks.push({
           node,
           currentLevel: ev.currentLevel,
           maxLevel: ev.maxLevel,
-          title: currentLvlObj.title || `Level ${ev.currentLevel}`,
           effect: currentLvlObj.effect,
           allUnlockedLevels: node.levels.slice(0, ev.currentLevel),
           isMaxed: ev.currentLevel >= ev.maxLevel,
@@ -277,10 +269,9 @@
       nextState.spentGold = (nextState.spentGold || 0) + cost;
     }
 
-    const lvlLabel = lvlObj.title ? ` (${lvlObj.title})` : '';
     const summary = freeGrant
-      ? `DM granted ${target.name} — Lv ${newLevel}${lvlLabel} for free`
-      : `Unlocked ${target.name} — Lv ${newLevel}${lvlLabel} for ${cost.toLocaleString()} ${nextState.currencyName}`;
+      ? `DM granted ${target.name} — Lv ${newLevel} for free`
+      : `Unlocked ${target.name} — Lv ${newLevel} for ${cost.toLocaleString()} ${nextState.currencyName}`;
 
     nextState.history = [
       {
@@ -450,18 +441,17 @@
       id,
       name: 'New Upgrade',
       icon: 'sparkles',
-      description: '',
       x,
       y,
       currentLevel: 0,
       visibility: 'visible',
+      revealRequirement: '',
       prerequisites: [],
       prerequisiteMode: 'all',
       exclusiveWith: [],
       levels: [
         {
           cost: 100,
-          title: 'Level 1',
           effect: 'Describe what this upgrade grants to the party.',
         },
       ],
@@ -498,9 +488,7 @@
       if (!effect) {
         return { ok: false, error: `Level ${i + 1} effect description cannot be empty.` };
       }
-      const entry = { cost, effect };
-      if (lvl.title && String(lvl.title).trim()) entry.title = String(lvl.title).trim();
-      cleanLevels.push(entry);
+      cleanLevels.push({ cost, effect });
     }
 
     const validIds = new Set(nextState.nodes.map((n) => n.id));
@@ -533,10 +521,10 @@
       ...existing,
       name,
       icon: String(patch.icon || '').trim() || 'sparkles',
-      description: String(patch.description || '').trim(),
       x,
       y,
       visibility: vis,
+      revealRequirement: String(patch.revealRequirement || '').trim(),
       prerequisites: cleanPrereqs,
       prerequisiteMode: prereqMode,
       exclusiveWith: Array.from(nextExclusiveSet),
@@ -636,6 +624,640 @@
     return { ok: true, state: nextState };
   }
 
+  /**
+   * Auto-arranges all nodes into a clean top-to-bottom layered DAG layout:
+   * - All root/standalone nodes sit on the top row (row 0)
+   * - Longest-path depth placement so multi-parent merges sit below all parents
+   * - Barycenter ordering minimizes edge crossings while preserving left-to-right intent
+   * - Mutually exclusive pairs are aligned on the same row and kept adjacent with extra gap for the OR badge
+   * - Snapped cleanly to gridSize with guaranteed zero overlaps
+   */
+  function autoArrangeNodes(state) {
+    const nextState = clone(state);
+    const nodes = nextState.nodes || [];
+    if (nodes.length === 0) return { ok: true, state: nextState, previousPositions: {} };
+
+    const previousPositions = {};
+    nodes.forEach((n) => {
+      previousPositions[n.id] = { x: n.x, y: n.y };
+    });
+
+    const NODE_W = 220;
+    const grid = Math.max(10, Number(nextState.gridSize) || 40);
+    const snap = (v) => Math.round(v / grid) * grid;
+    const ceilGrid = (v) => Math.ceil(v / grid) * grid;
+
+    const rowPitch = Math.max(ceilGrid(200), grid * 4);
+    const stdStep = ceilGrid(NODE_W + 60);
+    const exclStep = ceilGrid(NODE_W + 100);
+    const compGapBonus = grid;
+
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const exclMap = buildExclusionMap(nodes);
+    const parentsOf = new Map(nodes.map((n) => [n.id, []]));
+    const childrenOf = new Map(nodes.map((n) => [n.id, []]));
+
+    nodes.forEach((n) => {
+      (n.prerequisites || [])
+        .map(normalizePrereq)
+        .filter((p) => p && p.nodeId !== n.id && nodeMap.has(p.nodeId))
+        .forEach((p) => {
+          if (!parentsOf.get(n.id).includes(p.nodeId)) {
+            parentsOf.get(n.id).push(p.nodeId);
+          }
+          if (!childrenOf.get(p.nodeId).includes(n.id)) {
+            childrenOf.get(p.nodeId).push(n.id);
+          }
+        });
+    });
+
+    // 1. Longest-path row assignment (cycle-safe)
+    const rowOf = new Map();
+    const visiting = new Set();
+
+    function computeRow(id) {
+      if (rowOf.has(id)) return rowOf.get(id);
+      if (visiting.has(id)) return 0;
+      visiting.add(id);
+      const parents = parentsOf.get(id) || [];
+      let r = 0;
+      parents.forEach((pId) => {
+        r = Math.max(r, computeRow(pId) + 1);
+      });
+      visiting.delete(id);
+      rowOf.set(id, r);
+      return r;
+    }
+
+    nodes.forEach((n) => computeRow(n.id));
+
+    // Align mutually exclusive pairs to the same row, then re-push descendants down
+    for (let pass = 0; pass < nodes.length; pass++) {
+      let changed = false;
+      nodes.forEach((n) => {
+        (exclMap.get(n.id) || []).forEach((otherId) => {
+          const rA = rowOf.get(n.id);
+          const rB = rowOf.get(otherId);
+          if (rA !== rB) {
+            const maxR = Math.max(rA, rB);
+            rowOf.set(n.id, maxR);
+            rowOf.set(otherId, maxR);
+            changed = true;
+          }
+        });
+      });
+      nodes.forEach((n) => {
+        const myRow = rowOf.get(n.id);
+        (childrenOf.get(n.id) || []).forEach((cId) => {
+          if (rowOf.get(cId) <= myRow) {
+            rowOf.set(cId, myRow + 1);
+            changed = true;
+          }
+        });
+      });
+      if (!changed) break;
+    }
+
+    // 2. Identify connected components (preserve existing left-to-right average X)
+    const compOf = new Map();
+    const compMeta = [];
+    let compIdx = 0;
+
+    nodes.forEach((start) => {
+      if (compOf.has(start.id)) return;
+      const queue = [start.id];
+      const members = [];
+      compOf.set(start.id, compIdx);
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        members.push(cur);
+        const neighbors = [
+          ...(parentsOf.get(cur) || []),
+          ...(childrenOf.get(cur) || []),
+          ...Array.from(exclMap.get(cur) || []),
+        ];
+        neighbors.forEach((nb) => {
+          if (nodeMap.has(nb) && !compOf.has(nb)) {
+            compOf.set(nb, compIdx);
+            queue.push(nb);
+          }
+        });
+      }
+      const avgX =
+        members.reduce((sum, id) => sum + (nodeMap.get(id).x || 0), 0) / members.length;
+      compMeta.push({ id: compIdx, members, avgX });
+      compIdx++;
+    });
+
+    compMeta.sort((a, b) => a.avgX - b.avgX);
+    const compRank = new Map(compMeta.map((c, idx) => [c.id, idx]));
+
+    // 3. Group nodes into rows & insert virtual corridor spacers for skip-row edges
+    let maxRow = 0;
+    rowOf.forEach((r) => {
+      if (r > maxRow) maxRow = r;
+    });
+
+    const rows = Array.from({ length: maxRow + 1 }, () => []);
+    nodes.forEach((n) => {
+      rows[rowOf.get(n.id)].push(n.id);
+    });
+
+    const isDummy = new Set();
+    const dummyX = new Map();
+    const layoutParentsOf = new Map(nodes.map((n) => [n.id, []]));
+    const layoutChildrenOf = new Map(nodes.map((n) => [n.id, []]));
+    let dummyCounter = 0;
+
+    nodes.forEach((n) => {
+      const cRow = rowOf.get(n.id);
+      (parentsOf.get(n.id) || []).forEach((pId) => {
+        const pRow = rowOf.get(pId);
+        if (cRow - pRow <= 1) {
+          layoutParentsOf.get(n.id).push(pId);
+          layoutChildrenOf.get(pId).push(n.id);
+          return;
+        }
+        // Split skip-row edge into single-row hops via virtual corridor nodes
+        let prev = pId;
+        const pX = nodeMap.get(pId).x || 0;
+        const cX = n.x || 0;
+        const comp = compOf.get(pId);
+        const span = cRow - pRow;
+        for (let r = pRow + 1; r < cRow; r++) {
+          const dId = `__corridor_${dummyCounter++}`;
+          isDummy.add(dId);
+          rowOf.set(dId, r);
+          compOf.set(dId, comp);
+          dummyX.set(dId, pX + ((cX - pX) * (r - pRow)) / span);
+          layoutParentsOf.set(dId, [prev]);
+          layoutChildrenOf.set(dId, []);
+          layoutChildrenOf.get(prev).push(dId);
+          rows[r].push(dId);
+          prev = dId;
+        }
+        layoutParentsOf.get(n.id).push(prev);
+        layoutChildrenOf.get(prev).push(n.id);
+      });
+    });
+
+    // Initial ordering within each row
+    rows.forEach((row) => {
+      row.sort((a, b) => {
+        const ca = compRank.get(compOf.get(a));
+        const cb = compRank.get(compOf.get(b));
+        if (ca !== cb) return ca - cb;
+        const xa = isDummy.has(a) ? dummyX.get(a) : nodeMap.get(a).x || 0;
+        const xb = isDummy.has(b) ? dummyX.get(b) : nodeMap.get(b).x || 0;
+        if (xa !== xb) return xa - xb;
+        const na = isDummy.has(a) ? a : nodeMap.get(a).name;
+        const nb = isDummy.has(b) ? b : nodeMap.get(b).name;
+        return na.localeCompare(nb);
+      });
+    });
+
+    // Helper: cluster same-row mutually exclusive nodes into atomic adjacent units
+    function extractRowUnits(rowIds, scoreMap) {
+      const inRow = new Set(rowIds);
+      const visited = new Set();
+      const units = [];
+
+      rowIds.forEach((id) => {
+        if (visited.has(id)) return;
+        const group = [];
+        const q = [id];
+        visited.add(id);
+        while (q.length > 0) {
+          const cur = q.shift();
+          group.push(cur);
+          if (!isDummy.has(cur)) {
+            (exclMap.get(cur) || []).forEach((otherId) => {
+              if (inRow.has(otherId) && !visited.has(otherId)) {
+                visited.add(otherId);
+                q.push(otherId);
+              }
+            });
+          }
+        }
+        if (scoreMap) {
+          group.sort((a, b) => scoreMap.get(a) - scoreMap.get(b));
+        }
+        const avgScore = scoreMap
+          ? group.reduce((s, gid) => s + scoreMap.get(gid), 0) / group.length
+          : 0;
+        units.push({
+          ids: group,
+          comp: compRank.get(compOf.get(group[0])),
+          score: avgScore,
+        });
+      });
+
+      return units;
+    }
+
+    function buildExclusiveUnits(rowIds, scoreMap) {
+      const units = extractRowUnits(rowIds, scoreMap);
+      units.sort((a, b) => a.comp - b.comp || a.score - b.score);
+      return units.flatMap((u) => u.ids);
+    }
+
+    // Exact crossing counter between two adjacent rows
+    function countBetweenRows(upperRow, lowerRow) {
+      if (!upperRow || !lowerRow || upperRow.length < 2 || lowerRow.length < 2) return 0;
+      const upperPos = new Map();
+      upperRow.forEach((id, i) => upperPos.set(id, i));
+      const lowerPos = new Map();
+      lowerRow.forEach((id, i) => lowerPos.set(id, i));
+
+      const edgePairs = [];
+      upperRow.forEach((u) => {
+        const uIdx = upperPos.get(u);
+        (layoutChildrenOf.get(u) || []).forEach((v) => {
+          if (lowerPos.has(v)) {
+            edgePairs.push([uIdx, lowerPos.get(v)]);
+          }
+        });
+      });
+
+      let crossings = 0;
+      for (let i = 0; i < edgePairs.length; i++) {
+        const u1 = edgePairs[i][0];
+        const v1 = edgePairs[i][1];
+        for (let j = i + 1; j < edgePairs.length; j++) {
+          const u2 = edgePairs[j][0];
+          const v2 = edgePairs[j][1];
+          if ((u1 < u2 && v1 > v2) || (u1 > u2 && v1 < v2)) {
+            crossings++;
+          }
+        }
+      }
+      return crossings;
+    }
+
+    function countRowLocalCrossings(rowGrid, r) {
+      let total = 0;
+      if (r > 0) total += countBetweenRows(rowGrid[r - 1], rowGrid[r]);
+      if (r < maxRow) total += countBetweenRows(rowGrid[r], rowGrid[r + 1]);
+      return total;
+    }
+
+    function countTotalCrossings(rowGrid) {
+      let total = 0;
+      for (let r = 0; r < maxRow; r++) {
+        total += countBetweenRows(rowGrid[r], rowGrid[r + 1]);
+      }
+      return total;
+    }
+
+    function runBarycenter(rowGrid, passes) {
+      for (let iter = 0; iter < passes; iter++) {
+        // Top-down pass
+        for (let r = 1; r <= maxRow; r++) {
+          const posMap = new Map();
+          rowGrid[r - 1].forEach((id, idx) => posMap.set(id, idx));
+          const scores = new Map();
+          rowGrid[r].forEach((id, idx) => {
+            const ps = (layoutParentsOf.get(id) || []).filter((p) => posMap.has(p));
+            scores.set(
+              id,
+              ps.length > 0 ? ps.reduce((s, p) => s + posMap.get(p), 0) / ps.length : idx
+            );
+          });
+          rowGrid[r] = buildExclusiveUnits(rowGrid[r], scores);
+        }
+
+        // Bottom-up pass
+        for (let r = maxRow - 1; r >= 0; r--) {
+          const posMap = new Map();
+          rowGrid[r + 1].forEach((id, idx) => posMap.set(id, idx));
+          const scores = new Map();
+          rowGrid[r].forEach((id, idx) => {
+            const cs = (layoutChildrenOf.get(id) || []).filter((c) => posMap.has(c));
+            scores.set(
+              id,
+              cs.length > 0 ? cs.reduce((s, c) => s + posMap.get(c), 0) / cs.length : idx
+            );
+          });
+          rowGrid[r] = buildExclusiveUnits(rowGrid[r], scores);
+        }
+      }
+    }
+
+    // Optimize a single row's unit order & internal exclusive-pair orientation against exact crossings
+    function optimizeRowExact(rowGrid, r) {
+      const units = extractRowUnits(rowGrid[r], null);
+      if (units.length <= 1 && units.every((u) => u.ids.length <= 1)) return false;
+
+      let bestCross = countRowLocalCrossings(rowGrid, r);
+      let improved = false;
+
+      // Group units by connected component so separate subtrees stay cleanly grouped
+      const byComp = new Map();
+      units.forEach((u) => {
+        if (!byComp.has(u.comp)) byComp.set(u.comp, []);
+        byComp.get(u.comp).push(u);
+      });
+      const compKeys = Array.from(byComp.keys()).sort((a, b) => a - b);
+
+      function flattenFromComps() {
+        const out = [];
+        compKeys.forEach((ck) => {
+          byComp.get(ck).forEach((u) => {
+            u.ids.forEach((id) => out.push(id));
+          });
+        });
+        return out;
+      }
+
+      // First try flipping any multi-node mutually exclusive group internally
+      compKeys.forEach((ck) => {
+        const list = byComp.get(ck);
+        list.forEach((u) => {
+          if (u.ids.length === 2) {
+            u.ids.reverse();
+            rowGrid[r] = flattenFromComps();
+            const c = countRowLocalCrossings(rowGrid, r);
+            if (c < bestCross) {
+              bestCross = c;
+              improved = true;
+            } else {
+              u.ids.reverse();
+              rowGrid[r] = flattenFromComps();
+            }
+          }
+        });
+      });
+
+      // Optimize unit order within each component
+      compKeys.forEach((ck) => {
+        const list = byComp.get(ck);
+        if (list.length <= 1) return;
+
+        if (list.length <= 6) {
+          // Exact permutation search (<= 720 permutations)
+          let bestPerm = list.slice();
+
+          function permute(start) {
+            if (bestCross === 0) return;
+            if (start === list.length) {
+              rowGrid[r] = flattenFromComps();
+              const c = countRowLocalCrossings(rowGrid, r);
+              if (c < bestCross) {
+                bestCross = c;
+                bestPerm = list.slice();
+                improved = true;
+              }
+              return;
+            }
+            for (let i = start; i < list.length; i++) {
+              const tmp = list[start];
+              list[start] = list[i];
+              list[i] = tmp;
+              permute(start + 1);
+              list[i] = list[start];
+              list[start] = tmp;
+              if (bestCross === 0) return;
+            }
+          }
+
+          permute(0);
+          byComp.set(ck, bestPerm);
+          rowGrid[r] = flattenFromComps();
+        } else {
+          // Pairwise swap hill-climbing for wide rows
+          let swapped = true;
+          while (swapped && bestCross > 0) {
+            swapped = false;
+            for (let i = 0; i < list.length; i++) {
+              for (let j = i + 1; j < list.length; j++) {
+                const tmp = list[i];
+                list[i] = list[j];
+                list[j] = tmp;
+                rowGrid[r] = flattenFromComps();
+                const c = countRowLocalCrossings(rowGrid, r);
+                if (c < bestCross) {
+                  bestCross = c;
+                  swapped = true;
+                  improved = true;
+                } else {
+                  list[j] = list[i];
+                  list[i] = tmp;
+                  rowGrid[r] = flattenFromComps();
+                }
+              }
+            }
+          }
+        }
+      });
+
+      return improved;
+    }
+
+    function polishCrossings(rowGrid) {
+      for (let sweep = 0; sweep < 10; sweep++) {
+        if (countTotalCrossings(rowGrid) === 0) break;
+        let anyImproved = false;
+        for (let r = 0; r <= maxRow; r++) {
+          if (optimizeRowExact(rowGrid, r)) anyImproved = true;
+        }
+        for (let r = maxRow; r >= 0; r--) {
+          if (optimizeRowExact(rowGrid, r)) anyImproved = true;
+        }
+        if (!anyImproved) break;
+      }
+    }
+
+    // 4. Multi-start crossing minimization (original X, DFS preorder, and reversed X)
+    const candidateGrids = [];
+
+    // Candidate A: existing left-to-right order
+    candidateGrids.push(rows.map((r) => r.slice()));
+
+    // Candidate B: DFS preorder from roots
+    const dfsOrder = new Map();
+    let dfsCounter = 0;
+    const dfsSeen = new Set();
+    function dfsVisit(id) {
+      if (dfsSeen.has(id)) return;
+      dfsSeen.add(id);
+      dfsOrder.set(id, dfsCounter++);
+      (layoutChildrenOf.get(id) || []).forEach(dfsVisit);
+    }
+    rows[0].forEach(dfsVisit);
+    rows.forEach((r) => r.forEach(dfsVisit));
+    candidateGrids.push(
+      rows.map((r) =>
+        r.slice().sort((a, b) => {
+          const ca = compRank.get(compOf.get(a));
+          const cb = compRank.get(compOf.get(b));
+          return ca - cb || dfsOrder.get(a) - dfsOrder.get(b);
+        })
+      )
+    );
+
+    // Candidate C: reversed initial order within components
+    candidateGrids.push(
+      rows.map((r) => {
+        const rev = r.slice().reverse();
+        return rev.sort((a, b) => compRank.get(compOf.get(a)) - compRank.get(compOf.get(b)));
+      })
+    );
+
+    let bestRows = candidateGrids[0];
+    let bestCrossings = Infinity;
+
+    candidateGrids.forEach((gridCandidate) => {
+      runBarycenter(gridCandidate, 8);
+      polishCrossings(gridCandidate);
+      const c = countTotalCrossings(gridCandidate);
+      if (c < bestCrossings) {
+        bestCrossings = c;
+        bestRows = gridCandidate;
+      }
+    });
+
+    for (let r = 0; r <= maxRow; r++) {
+      rows[r] = bestRows[r];
+    }
+
+    // 5. Horizontal coordinate assignment with guaranteed minimum gaps & open edge corridors
+    const halfDummyStep = ceilGrid(NODE_W / 2 + 44);
+    const dummyToDummyStep = Math.max(grid, 40);
+
+    function requiredStepBetween(prevId, currId) {
+      const aDum = isDummy.has(prevId);
+      const bDum = isDummy.has(currId);
+      if (aDum && bDum) return dummyToDummyStep;
+      if (aDum || bDum) return halfDummyStep;
+      if (exclMap.get(prevId) && exclMap.get(prevId).has(currId)) return exclStep;
+      if (compOf.get(prevId) !== compOf.get(currId)) return stdStep + compGapBonus;
+      return stdStep;
+    }
+
+    function enforceRowSpacing(rowIds, xMap) {
+      if (rowIds.length <= 1) return;
+      for (let i = 1; i < rowIds.length; i++) {
+        const prev = rowIds[i - 1];
+        const curr = rowIds[i];
+        const minStep = requiredStepBetween(prev, curr);
+        if (xMap.get(curr) < xMap.get(prev) + minStep) {
+          xMap.set(curr, xMap.get(prev) + minStep);
+        }
+      }
+    }
+
+    const xOf = new Map();
+
+    // Initial centered layout per row
+    rows.forEach((row) => {
+      if (row.length === 0) return;
+      let cursor = 0;
+      const localX = [0];
+      for (let i = 1; i < row.length; i++) {
+        cursor += requiredStepBetween(row[i - 1], row[i]);
+        localX.push(cursor);
+      }
+      const spanMid = (localX[0] + localX[localX.length - 1]) / 2;
+      row.forEach((id, i) => xOf.set(id, localX[i] - spanMid));
+    });
+
+    // Gentle alignment passes (align children toward parents, then parents toward children)
+    for (let pass = 0; pass < 3; pass++) {
+      // Bottom-up: center parents over their children
+      for (let r = maxRow - 1; r >= 0; r--) {
+        const row = rows[r];
+        row.forEach((id) => {
+          const cs = layoutChildrenOf.get(id) || [];
+          if (cs.length > 0) {
+            const avg = cs.reduce((s, c) => s + xOf.get(c), 0) / cs.length;
+            xOf.set(id, avg);
+          }
+        });
+        enforceRowSpacing(row, xOf);
+        if (row.length > 0) {
+          const targetMid =
+            row.reduce((s, id) => {
+              const cs = layoutChildrenOf.get(id) || [];
+              return s + (cs.length ? cs.reduce((a, c) => a + xOf.get(c), 0) / cs.length : xOf.get(id));
+            }, 0) / row.length;
+          const curMid = (xOf.get(row[0]) + xOf.get(row[row.length - 1])) / 2;
+          const shift = targetMid - curMid;
+          if (Math.abs(shift) > 1) {
+            row.forEach((id) => xOf.set(id, xOf.get(id) + shift));
+          }
+        }
+      }
+
+      // Top-down: align children under their parents
+      for (let r = 1; r <= maxRow; r++) {
+        const row = rows[r];
+        row.forEach((id) => {
+          const ps = layoutParentsOf.get(id) || [];
+          if (ps.length > 0) {
+            const avg = ps.reduce((s, p) => s + xOf.get(p), 0) / ps.length;
+            xOf.set(id, avg);
+          }
+        });
+        enforceRowSpacing(row, xOf);
+        if (row.length > 0) {
+          const targetMid =
+            row.reduce((s, id) => {
+              const ps = layoutParentsOf.get(id) || [];
+              return s + (ps.length ? ps.reduce((a, p) => a + xOf.get(p), 0) / ps.length : xOf.get(id));
+            }, 0) / row.length;
+          const curMid = (xOf.get(row[0]) + xOf.get(row[row.length - 1])) / 2;
+          const shift = targetMid - curMid;
+          if (Math.abs(shift) > 1) {
+            row.forEach((id) => xOf.set(id, xOf.get(id) + shift));
+          }
+        }
+      }
+    }
+
+    // Final grid snap & strict zero-overlap verification per row (preserving corridors between real nodes)
+    rows.forEach((row) => {
+      row.forEach((id) => xOf.set(id, snap(xOf.get(id))));
+      for (let i = 1; i < row.length; i++) {
+        const prev = row[i - 1];
+        const curr = row[i];
+        const minStep = requiredStepBetween(prev, curr);
+        if (xOf.get(curr) < xOf.get(prev) + minStep) {
+          xOf.set(curr, xOf.get(prev) + minStep);
+        }
+      }
+    });
+
+    // Normalize coordinates so leftmost real node starts cleanly at x = 0 and top row at y = grid
+    let minX = Infinity;
+    nodes.forEach((n) => {
+      const val = xOf.get(n.id);
+      if (val < minX) minX = val;
+    });
+    const baseOffsetX = Number.isFinite(minX) ? -minX : 0;
+    const baseOffsetY = grid;
+
+    nextState.nodes.forEach((n) => {
+      n.x = snap(xOf.get(n.id) + baseOffsetX);
+      n.y = baseOffsetY + rowOf.get(n.id) * rowPitch;
+    });
+
+    return { ok: true, state: nextState, previousPositions };
+  }
+
+  /**
+   * Restores saved (x, y) node coordinates (used by Undo after Auto-Arrange).
+   */
+  function restoreNodePositions(state, positionsMap) {
+    const nextState = clone(state);
+    nextState.nodes.forEach((n) => {
+      if (positionsMap && positionsMap[n.id]) {
+        n.x = Math.round(positionsMap[n.id].x);
+        n.y = Math.round(positionsMap[n.id].y);
+      }
+    });
+    return { ok: true, state: nextState };
+  }
+
   ST.Engine = {
     evaluateTree,
     purchaseNextLevel,
@@ -648,5 +1270,7 @@
     duplicateNode,
     deleteNode,
     updateCampaignSettings,
+    autoArrangeNodes,
+    restoreNodePositions,
   };
 })(window);
