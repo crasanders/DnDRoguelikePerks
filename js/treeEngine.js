@@ -648,8 +648,8 @@
     const ceilGrid = (v) => Math.ceil(v / grid) * grid;
 
     const rowPitch = Math.max(ceilGrid(200), grid * 4);
-    const stdStep = ceilGrid(NODE_W + 60);
-    const exclStep = ceilGrid(NODE_W + 100);
+    const stdStep = ceilGrid(NODE_W + 16);
+    const exclStep = ceilGrid(NODE_W + 52);
     const compGapBonus = grid;
 
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
@@ -1121,8 +1121,8 @@
     }
 
     // 5. Horizontal coordinate assignment with guaranteed minimum gaps & open edge corridors
-    const halfDummyStep = ceilGrid(NODE_W / 2 + 44);
-    const dummyToDummyStep = Math.max(grid, 40);
+    const halfDummyStep = ceilGrid(NODE_W / 2 + 24);
+    const dummyToDummyStep = Math.max(grid, 32);
 
     function requiredStepBetween(prevId, currId) {
       const aDum = isDummy.has(prevId);

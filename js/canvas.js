@@ -332,7 +332,7 @@
       laneUsage,
       routedSegments
     ) {
-      const pad = 12;
+      const pad = 6;
       const dir = isDown ? 1 : -1;
       const stub = 26;
       const y1 = sy + dir * stub;
@@ -361,7 +361,7 @@
         if (i > 0) {
           const gapLeft = sortedMid[i - 1].x + NODE_W;
           const gapRight = sortedMid[i].x;
-          if (gapRight - gapLeft >= 24) {
+          if (gapRight - gapLeft >= 14) {
             candidateXs.add((gapLeft + gapRight) / 2);
           }
         }
@@ -529,7 +529,7 @@
       const c2x = ex;
       const c2y = ey + (isDown ? -curve : curve);
 
-      if (!bezierHitsObstacles(sx, sy, c1x, c1y, c2x, c2y, ex, ey, obstacles, 12)) {
+      if (!bezierHitsObstacles(sx, sy, c1x, c1y, c2x, c2y, ex, ey, obstacles, 6)) {
         const midX = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex;
         const midY = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ey;
         if (routedSegments) {
