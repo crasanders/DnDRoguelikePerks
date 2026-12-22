@@ -108,16 +108,16 @@ select {
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--amber-soft);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  color: var(--amber);
   flex-shrink: 0;
+}
+
+.brand-logo {
+  display: block;
+  height: 26px;
+  width: auto;
 }
 
 .brand-text {
