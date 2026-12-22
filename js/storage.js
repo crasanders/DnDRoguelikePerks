@@ -7,6 +7,7 @@
   const SESSION_PASS_KEY = 'dnd_roguelite_dm_passphrase';
   const LOCAL_ADMIN_KEY = 'dnd_roguelite_local_admin_session';
   const FIREBASE_VERSION = '11.3.1';
+  const VALID_VISIBILITY = new Set(['visible', 'mystery', 'hidden']);
 
   function isFirebaseConfigured() {
     const cfg = global.SKILL_TREE_CONFIG && global.SKILL_TREE_CONFIG.firebase;
@@ -14,7 +15,8 @@
   }
 
   function getCampaignId() {
-    return (global.SKILL_TREE_CONFIG && global.SKILL_TREE_CONFIG.campaignId) || 'main';
+    const raw = (global.SKILL_TREE_CONFIG && global.SKILL_TREE_CONFIG.campaignId) || 'main';
+    return String(raw).replace(/\//g, '').trim() || 'main';
   }
 
   function getLocalPassphrase() {
@@ -29,29 +31,18 @@
     };
   }
 
-  function stripUndefined(obj) {
-    return JSON.parse(JSON.stringify(obj));
-  }
-
   function getNormalizedStarter() {
     const check = ST.Schema.validateAndNormalize(ST.createStarterData());
     return check.valid ? check.data : ST.createStarterData();
   }
 
-  /**
-   * Splits a unified campaign state into:
-   * - definition: Admin-only tree structure, costs, descriptions, layout coordinates
-   * - session: DM/Admin live session state (gold, node ranks, node visibility, history)
-   */
-  function splitState(fullState) {
-    const clean = stripUndefined(fullState);
-    const nodeLevels = {};
-    const nodeVisibility = {};
-
-    const defNodes = (clean.nodes || []).map((n) => {
-      nodeLevels[n.id] = n.currentLevel || 0;
-      nodeVisibility[n.id] = n.visibility || 'visible';
-      return {
+  function extractDefinition(fullState) {
+    return {
+      campaignName: fullState.campaignName,
+      subtitle: fullState.subtitle,
+      currencyName: fullState.currencyName,
+      gridSize: fullState.gridSize,
+      nodes: (fullState.nodes || []).map((n) => ({
         id: n.id,
         name: n.name,
         icon: n.icon,
@@ -64,40 +55,40 @@
         prerequisiteMode: n.prerequisiteMode || 'all',
         exclusiveWith: n.exclusiveWith || [],
         levels: n.levels || [],
-      };
+      })),
+    };
+  }
+
+  function extractSession(fullState) {
+    const nodeLevels = {};
+    const nodeVisibility = {};
+    (fullState.nodes || []).forEach((n) => {
+      nodeLevels[n.id] = n.currentLevel || 0;
+      nodeVisibility[n.id] = n.visibility || 'visible';
     });
 
     return {
-      definition: {
-        campaignName: clean.campaignName,
-        subtitle: clean.subtitle,
-        currencyName: clean.currencyName,
-        gridSize: clean.gridSize,
-        nodes: defNodes,
-      },
-      session: {
-        availableGold: clean.availableGold,
-        spentGold: clean.spentGold,
-        nodeLevels,
-        nodeVisibility,
-        history: clean.history || [],
-      },
+      availableGold: fullState.availableGold,
+      spentGold: fullState.spentGold,
+      nodeLevels,
+      nodeVisibility,
+      history: fullState.history || [],
     };
   }
 
   /**
    * Merges the Admin definition doc and DM session doc back into one unified state object.
-   * Backwards-compatible if sessionDoc does not exist yet.
+   * Clamps nodeLevels to the current levels array length so concurrent doc snapshots stay valid.
    */
   function mergeState(defDoc, sessionDoc) {
     if (!defDoc) return getNormalizedStarter();
-    const merged = stripUndefined(defDoc);
+    const merged = ST.Util.clone(defDoc);
 
     if (sessionDoc) {
-      if (typeof sessionDoc.availableGold === 'number') {
+      if (typeof sessionDoc.availableGold === 'number' && Number.isFinite(sessionDoc.availableGold)) {
         merged.availableGold = sessionDoc.availableGold;
       }
-      if (typeof sessionDoc.spentGold === 'number') {
+      if (typeof sessionDoc.spentGold === 'number' && Number.isFinite(sessionDoc.spentGold)) {
         merged.spentGold = sessionDoc.spentGold;
       }
       if (Array.isArray(sessionDoc.history)) {
@@ -106,13 +97,19 @@
       const levelsMap = sessionDoc.nodeLevels || {};
       const visMap = sessionDoc.nodeVisibility || {};
       if (Array.isArray(merged.nodes)) {
-        merged.nodes = merged.nodes.map((n) => ({
-          ...n,
-          currentLevel:
-            typeof levelsMap[n.id] === 'number' ? levelsMap[n.id] : n.currentLevel || 0,
-          visibility:
-            typeof visMap[n.id] === 'string' ? visMap[n.id] : n.visibility || 'visible',
-        }));
+        merged.nodes = merged.nodes.map((n) => {
+          const maxLen = Array.isArray(n.levels) ? n.levels.length : 0;
+          const rawLvl =
+            typeof levelsMap[n.id] === 'number' && Number.isFinite(levelsMap[n.id])
+              ? Math.floor(levelsMap[n.id])
+              : n.currentLevel || 0;
+          const rawVis = typeof visMap[n.id] === 'string' ? visMap[n.id] : n.visibility || 'visible';
+          return {
+            ...n,
+            currentLevel: Math.max(0, Math.min(rawLvl, maxLen)),
+            visibility: VALID_VISIBILITY.has(rawVis) ? rawVis : 'visible',
+          };
+        });
       }
     }
 
@@ -125,33 +122,40 @@
     let fb = null;
     let db = null;
     let auth = null;
-    let unsubscribes = [];
-    let authUnsub = null;
+    let fbInitPromise = null;
     let mode = useFirebase ? 'firebase' : 'local';
-    let initialized = false;
     let needsRemoteSeed = false;
-    let lastSessionUpdatedAt = 0;
+    let isSigningInAdmin = false;
 
     let cachedDefDoc = null;
     let cachedSessionDoc = null;
     let hasDefSnap = false;
     let hasSessionSnap = false;
 
-    async function ensureFirebase() {
-      if (db && auth) return;
-      const [appMod, fsMod, authMod] = await Promise.all([
-        import(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-app.js`),
-        import(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-firestore.js`),
-        import(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-auth.js`),
-      ]);
-      fb = { appMod, fsMod, authMod };
-      const existing = appMod.getApps();
-      const app =
-        existing.length > 0
-          ? existing[0]
-          : appMod.initializeApp(global.SKILL_TREE_CONFIG.firebase);
-      db = fsMod.getFirestore(app);
-      auth = authMod.getAuth(app);
+    function ensureFirebase() {
+      if (db && auth) return Promise.resolve();
+      if (!fbInitPromise) {
+        fbInitPromise = Promise.all([
+          import(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-app.js`),
+          import(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-firestore.js`),
+          import(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-auth.js`),
+        ])
+          .then(([appMod, fsMod, authMod]) => {
+            fb = { appMod, fsMod, authMod };
+            const existing = appMod.getApps();
+            const app =
+              existing.length > 0
+                ? existing[0]
+                : appMod.initializeApp(global.SKILL_TREE_CONFIG.firebase);
+            db = fsMod.getFirestore(app);
+            auth = authMod.getAuth(app);
+          })
+          .catch((err) => {
+            fbInitPromise = null;
+            throw err;
+          });
+      }
+      return fbInitPromise;
     }
 
     function readLocalState() {
@@ -172,10 +176,9 @@
       return starter;
     }
 
-    async function subscribe(onData, onStatus) {
+    async function subscribe(onData, onError) {
       if (useFirebase) {
         try {
-          onStatus({ mode: 'firebase', connected: false, label: 'Connecting...' });
           await ensureFirebase();
           const { doc, onSnapshot } = fb.fsMod;
           const campId = getCampaignId();
@@ -184,49 +187,26 @@
 
           function emitMerged() {
             if (!hasDefSnap || !hasSessionSnap) return;
-            initialized = true;
             if (!cachedDefDoc) {
               needsRemoteSeed = true;
               onData(getNormalizedStarter());
-              onStatus({
-                mode: 'firebase',
-                connected: true,
-                needsRemoteSeed: true,
-                label: 'Live Sync',
-              });
               return;
             }
             needsRemoteSeed = false;
             const merged = mergeState(cachedDefDoc, cachedSessionDoc);
             if (merged) {
               onData(merged);
-              onStatus({
-                mode: 'firebase',
-                connected: true,
-                needsRemoteSeed: false,
-                label: 'Live Sync',
-              });
-            } else {
-              onStatus({
-                mode: 'firebase',
-                connected: true,
-                error: 'Remote data failed validation.',
-                label: 'Sync Warning',
-              });
+            } else if (onError) {
+              onError('Remote campaign data failed schema validation.');
             }
           }
 
           const handleErr = (err) => {
             console.error('Firestore listener error:', err);
-            onStatus({
-              mode: 'firebase',
-              connected: false,
-              error: err.message || 'Firestore connection failed',
-              label: 'Sync Error',
-            });
+            if (onError) onError((err && err.message) || 'Firestore connection failed.');
           };
 
-          const unsubDef = onSnapshot(
+          onSnapshot(
             defRef,
             (snap) => {
               hasDefSnap = true;
@@ -236,47 +216,27 @@
             handleErr
           );
 
-          const unsubSession = onSnapshot(
+          onSnapshot(
             sessionRef,
             (snap) => {
               hasSessionSnap = true;
               cachedSessionDoc = snap.exists() ? snap.data() : null;
-              if (
-                cachedSessionDoc &&
-                typeof cachedSessionDoc.updatedAt === 'number' &&
-                cachedSessionDoc.updatedAt > lastSessionUpdatedAt
-              ) {
-                lastSessionUpdatedAt = cachedSessionDoc.updatedAt;
-              }
               emitMerged();
             },
             handleErr
           );
-
-          unsubscribes = [unsubDef, unsubSession];
           return;
         } catch (err) {
           console.error('Firebase initialization failed; falling back to Local Mode.', err);
           mode = 'local';
-          onStatus({
-            mode: 'local',
-            connected: true,
-            error: 'Firebase load failed — running in Local Mode.',
-            label: 'Local Mode',
-          });
+          if (onError) onError('Firebase failed to load — running in Local Mode.');
         }
       }
 
       // Local Mode with cross-tab storage event sync
-      initialized = true;
       onData(readLocalState());
-      onStatus({
-        mode: 'local',
-        connected: true,
-        label: 'Local Mode',
-      });
 
-      const onStorage = (evt) => {
+      global.addEventListener('storage', (evt) => {
         if (evt.key === LOCAL_STORAGE_KEY && evt.newValue) {
           try {
             const parsed = JSON.parse(evt.newValue);
@@ -284,9 +244,7 @@
             if (check.valid) onData(check.data);
           } catch (_) {}
         }
-      };
-      global.addEventListener('storage', onStorage);
-      unsubscribes = [() => global.removeEventListener('storage', onStorage)];
+      });
     }
 
     // ---- DM Passphrase Auth ----
@@ -297,10 +255,11 @@
       if (mode === 'firebase') {
         try {
           await ensureFirebase();
-          const { doc, setDoc } = fb.fsMod;
+          const { doc, setDoc, serverTimestamp } = fb.fsMod;
           await setDoc(doc(db, 'secrets', 'auth'), {
             passphrase: candidate,
-            updatedAt: Date.now(),
+            campaignId: getCampaignId(),
+            writtenAt: serverTimestamp(),
           });
           try {
             global.sessionStorage.setItem(SESSION_PASS_KEY, candidate);
@@ -347,9 +306,9 @@
 
     // ---- Admin Email/Password Auth ----
     async function verifyAdminFirestoreGate() {
-      const { doc, setDoc } = fb.fsMod;
+      const { doc, setDoc, serverTimestamp } = fb.fsMod;
       await setDoc(doc(db, 'secrets', 'adminCheck'), {
-        checkedAt: Date.now(),
+        checkedAt: serverTimestamp(),
       });
     }
 
@@ -358,7 +317,8 @@
         try {
           await ensureFirebase();
           const { onAuthStateChanged, signOut } = fb.authMod;
-          authUnsub = onAuthStateChanged(auth, async (user) => {
+          onAuthStateChanged(auth, async (user) => {
+            if (isSigningInAdmin) return;
             if (!user) {
               onChange({ signedIn: false, email: '' });
               return;
@@ -378,14 +338,9 @@
         }
       }
 
-      // Local Mode persisted Admin session
       try {
         const savedEmail = global.localStorage.getItem(LOCAL_ADMIN_KEY);
-        if (savedEmail) {
-          onChange({ signedIn: true, email: savedEmail });
-        } else {
-          onChange({ signedIn: false, email: '' });
-        }
+        onChange(savedEmail ? { signedIn: true, email: savedEmail } : { signedIn: false, email: '' });
       } catch (_) {
         onChange({ signedIn: false, email: '' });
       }
@@ -399,6 +354,7 @@
       }
 
       if (mode === 'firebase') {
+        isSigningInAdmin = true;
         try {
           await ensureFirebase();
           const { signInWithEmailAndPassword, signOut } = fb.authMod;
@@ -427,10 +383,9 @@
           if (code === 'auth/too-many-requests') {
             return { ok: false, error: 'Too many failed attempts. Try again shortly.' };
           }
-          return {
-            ok: false,
-            error: (err && err.message) || 'Admin sign-in failed.',
-          };
+          return { ok: false, error: (err && err.message) || 'Admin sign-in failed.' };
+        } finally {
+          isSigningInAdmin = false;
         }
       }
 
@@ -454,8 +409,7 @@
       if (mode === 'firebase') {
         try {
           await ensureFirebase();
-          const { signOut } = fb.authMod;
-          await signOut(auth);
+          await fb.authMod.signOut(auth);
         } catch (err) {
           console.error('Admin sign-out error:', err);
         }
@@ -468,79 +422,92 @@
 
     // ---- Scoped Saves ----
     /**
-     * Saves live session state ONLY (availableGold, spentGold, nodeLevels, nodeVisibility, history).
-     * Allowed for both DM (passphrase batch) and signed-in Admin.
+     * Saves live session state ONLY (gold, ranks, visibility, history).
+     * Allowed for signed-in Admin OR valid atomic DM passphrase batch.
      */
     async function saveSessionState(state, authContext) {
-      const clean = stripUndefined(state);
-      const { session } = splitState(clean);
-      const updatedAt = Math.max(Date.now(), lastSessionUpdatedAt + 1);
-      lastSessionUpdatedAt = updatedAt;
-
       if (mode === 'firebase') {
         await ensureFirebase();
-        const { doc, setDoc, writeBatch } = fb.fsMod;
-        const sessionRef = doc(db, 'campaigns', getCampaignId(), 'state', 'session');
+        const { doc, setDoc, writeBatch, serverTimestamp } = fb.fsMod;
+        const campId = getCampaignId();
+        const sessionRef = doc(db, 'campaigns', campId, 'state', 'session');
+        const sessionData = { ...extractSession(state), writtenAt: serverTimestamp() };
 
         if (authContext && authContext.role === 'admin') {
-          await setDoc(sessionRef, { ...session, updatedAt });
+          await setDoc(sessionRef, sessionData);
           return { ok: true };
         }
 
         const passphrase = authContext && authContext.dmPassphrase;
+        if (!passphrase) {
+          throw new Error('DM passphrase is missing. Please unlock DM mode again.');
+        }
+
         const batch = writeBatch(db);
         batch.set(doc(db, 'secrets', 'auth'), {
           passphrase,
-          updatedAt,
+          campaignId: campId,
+          writtenAt: serverTimestamp(),
         });
-        batch.set(sessionRef, { ...session, updatedAt });
+        batch.set(sessionRef, sessionData);
         await batch.commit();
         return { ok: true };
       }
 
-      global.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(clean));
+      global.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
       return { ok: true };
     }
 
     /**
-     * Saves BOTH campaign definition AND session state atomically.
-     * Strictly requires Admin sign-in in Firebase mode.
+     * Saves campaign definition ONLY (structure, costs, coordinates, metadata).
+     * Prevents Admin layout/text edits from overwriting concurrent DM session state.
+     */
+    async function saveDefinitionState(state, authContext) {
+      if (!authContext || authContext.role !== 'admin') {
+        throw new Error('Admin sign-in is required to modify campaign structure or layout.');
+      }
+
+      if (mode === 'firebase') {
+        await ensureFirebase();
+        const { doc, setDoc, serverTimestamp } = fb.fsMod;
+        await setDoc(doc(db, 'campaigns', getCampaignId()), {
+          ...extractDefinition(state),
+          writtenAt: serverTimestamp(),
+        });
+        needsRemoteSeed = false;
+        return { ok: true };
+      }
+
+      global.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
+      return { ok: true };
+    }
+
+    /**
+     * Saves BOTH campaign definition AND session state atomically (JSON publish, starter seed, node visibility/level edit).
      */
     async function saveFullState(state, authContext) {
       if (!authContext || authContext.role !== 'admin') {
         throw new Error('Admin sign-in is required to modify campaign structure or layout.');
       }
 
-      const clean = stripUndefined(state);
-      const { definition, session } = splitState(clean);
-      const updatedAt = Math.max(Date.now(), lastSessionUpdatedAt + 1);
-      lastSessionUpdatedAt = updatedAt;
-
       if (mode === 'firebase') {
         await ensureFirebase();
-        const { doc, writeBatch } = fb.fsMod;
+        const { doc, writeBatch, serverTimestamp } = fb.fsMod;
         const campId = getCampaignId();
+        const ts = serverTimestamp();
         const batch = writeBatch(db);
-        batch.set(doc(db, 'campaigns', campId), { ...definition, updatedAt });
-        batch.set(doc(db, 'campaigns', campId, 'state', 'session'), { ...session, updatedAt });
+        batch.set(doc(db, 'campaigns', campId), { ...extractDefinition(state), writtenAt: ts });
+        batch.set(doc(db, 'campaigns', campId, 'state', 'session'), {
+          ...extractSession(state),
+          writtenAt: ts,
+        });
         await batch.commit();
         needsRemoteSeed = false;
         return { ok: true };
       }
 
-      global.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(clean));
+      global.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
       return { ok: true };
-    }
-
-    function destroy() {
-      unsubscribes.forEach((fn) => {
-        if (typeof fn === 'function') fn();
-      });
-      unsubscribes = [];
-      if (typeof authUnsub === 'function') {
-        authUnsub();
-        authUnsub = null;
-      }
     }
 
     return {
@@ -552,13 +519,12 @@
       signInAdmin,
       signOutAdmin,
       saveSessionState,
+      saveDefinitionState,
       saveFullState,
       getMode: () => mode,
-      isInitialized: () => initialized,
       needsSeed: () => needsRemoteSeed,
       getLocalPassphraseHint: getLocalPassphrase,
       getLocalAdminHint: getLocalAdminCreds,
-      destroy,
     };
   }
 

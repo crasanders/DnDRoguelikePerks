@@ -7,8 +7,32 @@
   const VALID_PREREQ_MODE = new Set(['all', 'any']);
 
   /**
+   * Strict finite number parser: rejects "", null, booleans, NaN, and Infinity.
+   */
+  function parseStrictNumber(val) {
+    if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
+    if (typeof val === 'string' && val.trim() !== '') {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : NaN;
+    }
+    return NaN;
+  }
+
+  function normalizePrereq(p) {
+    if (typeof p === 'string' && p.trim()) {
+      return { nodeId: p.trim(), minLevel: 1 };
+    }
+    if (p && typeof p === 'object' && typeof p.nodeId === 'string' && p.nodeId.trim()) {
+      const min = p.minLevel === undefined ? 1 : parseStrictNumber(p.minLevel);
+      if (!Number.isInteger(min) || min < 1) return null;
+      return { nodeId: p.nodeId.trim(), minLevel: min };
+    }
+    return null;
+  }
+
+  /**
    * Validates and normalizes a raw campaign JSON object.
-   * Returns { valid: true, data, warnings } or { valid: false, errors }.
+   * Symmetrizes exclusiveWith, deduplicates prerequisites, and detects prerequisite cycles.
    */
   function validateAndNormalize(raw) {
     const errors = [];
@@ -23,25 +47,25 @@
         ? raw.campaignName.trim()
         : 'Party Skill Tree';
 
-    const subtitle =
-      typeof raw.subtitle === 'string' ? raw.subtitle.trim() : '';
+    const subtitle = typeof raw.subtitle === 'string' ? raw.subtitle.trim() : '';
 
     const currencyName =
       typeof raw.currencyName === 'string' && raw.currencyName.trim()
         ? raw.currencyName.trim()
         : 'gp';
 
-    const availableGold = Number(raw.availableGold ?? 0);
+    const availableGold =
+      raw.availableGold === undefined ? 0 : parseStrictNumber(raw.availableGold);
     if (!Number.isFinite(availableGold) || availableGold < 0) {
       errors.push('"availableGold" must be a non-negative number.');
     }
 
-    const spentGold = Number(raw.spentGold ?? 0);
+    const spentGold = raw.spentGold === undefined ? 0 : parseStrictNumber(raw.spentGold);
     if (!Number.isFinite(spentGold) || spentGold < 0) {
       errors.push('"spentGold" must be a non-negative number.');
     }
 
-    const gridSizeRaw = raw.gridSize === undefined ? 40 : Number(raw.gridSize);
+    const gridSizeRaw = raw.gridSize === undefined ? 40 : parseStrictNumber(raw.gridSize);
     const gridSize =
       Number.isFinite(gridSizeRaw) && gridSizeRaw >= 10 && gridSizeRaw <= 200
         ? Math.round(gridSizeRaw)
@@ -89,22 +113,22 @@
             errors.push(`${lPrefix} must be an object.`);
             return;
           }
-          const cost = Number(lvl.cost);
+          const cost = parseStrictNumber(lvl.cost);
           if (!Number.isFinite(cost) || cost < 0) {
             errors.push(`${lPrefix}.cost must be a non-negative number.`);
           }
           if (typeof lvl.effect !== 'string' || !lvl.effect.trim()) {
             errors.push(`${lPrefix}.effect must be a non-empty string.`);
           }
-          const entry = {
+          normalizedLevels.push({
             cost: Number.isFinite(cost) && cost >= 0 ? Math.round(cost) : 0,
             effect: typeof lvl.effect === 'string' ? lvl.effect.trim() : '',
-          };
-          normalizedLevels.push(entry);
+          });
         });
       }
 
-      const currentLevelRaw = node.currentLevel === undefined ? 0 : Number(node.currentLevel);
+      const currentLevelRaw =
+        node.currentLevel === undefined ? 0 : parseStrictNumber(node.currentLevel);
       if (
         !Number.isInteger(currentLevelRaw) ||
         currentLevelRaw < 0 ||
@@ -126,36 +150,32 @@
       const prerequisiteMode =
         node.prerequisiteMode === undefined ? 'all' : String(node.prerequisiteMode).trim();
       if (!VALID_PREREQ_MODE.has(prerequisiteMode)) {
-        errors.push(
-          `${prefix} ("${id}"): "prerequisiteMode" must be "all" or "any".`
-        );
+        errors.push(`${prefix} ("${id}"): "prerequisiteMode" must be "all" or "any".`);
       }
 
-      const x = node.x === undefined ? idx * 240 : Number(node.x);
-      const y = node.y === undefined ? 100 : Number(node.y);
+      const x = node.x === undefined ? idx * 240 : parseStrictNumber(node.x);
+      const y = node.y === undefined ? 100 : parseStrictNumber(node.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) {
         errors.push(`${prefix} ("${id}"): "x" and "y" must be finite numbers.`);
       }
 
-      const normalizedPrereqs = [];
+      // Parse & deduplicate prerequisites (keeping highest minLevel if repeated)
+      const prereqById = new Map();
       if (node.prerequisites !== undefined) {
         if (!Array.isArray(node.prerequisites)) {
           errors.push(`${prefix} ("${id}"): "prerequisites" must be an array.`);
         } else {
           node.prerequisites.forEach((p, pIdx) => {
-            if (typeof p === 'string' && p.trim()) {
-              normalizedPrereqs.push({ nodeId: p.trim(), minLevel: 1 });
-            } else if (p && typeof p === 'object' && typeof p.nodeId === 'string' && p.nodeId.trim()) {
-              const minLevel = p.minLevel === undefined ? 1 : Number(p.minLevel);
-              if (!Number.isInteger(minLevel) || minLevel < 1) {
-                errors.push(`${prefix}.prerequisites[${pIdx}].minLevel must be an integer >= 1.`);
-              } else {
-                normalizedPrereqs.push({ nodeId: p.nodeId.trim(), minLevel });
-              }
-            } else {
+            const norm = normalizePrereq(p);
+            if (!norm) {
               errors.push(
                 `${prefix}.prerequisites[${pIdx}] must be a node ID string or { "nodeId": "...", "minLevel": 1 }.`
               );
+              return;
+            }
+            const prev = prereqById.get(norm.nodeId);
+            if (!prev || norm.minLevel > prev.minLevel) {
+              prereqById.set(norm.nodeId, norm);
             }
           });
         }
@@ -168,9 +188,7 @@
         } else {
           node.exclusiveWith.forEach((ex, eIdx) => {
             if (typeof ex === 'string' && ex.trim()) {
-              if (ex.trim() !== id) {
-                normalizedExclusive.push(ex.trim());
-              }
+              if (ex.trim() !== id) normalizedExclusive.push(ex.trim());
             } else {
               errors.push(`${prefix}.exclusiveWith[${eIdx}] must be a non-empty node ID string.`);
             }
@@ -190,14 +208,14 @@
         visibility: VALID_VISIBILITY.has(visibility) ? visibility : 'visible',
         revealRequirement:
           typeof node.revealRequirement === 'string' ? node.revealRequirement.trim() : '',
-        prerequisites: normalizedPrereqs,
+        prerequisites: Array.from(prereqById.values()),
         prerequisiteMode: VALID_PREREQ_MODE.has(prerequisiteMode) ? prerequisiteMode : 'all',
         exclusiveWith: Array.from(new Set(normalizedExclusive)),
         levels: normalizedLevels,
       });
     });
 
-    // Cross-reference validation
+    // Cross-reference validation + symmetrize exclusiveWith
     const nodeMap = new Map(normalizedNodes.map((n) => [n.id, n]));
     normalizedNodes.forEach((n) => {
       n.prerequisites.forEach((p) => {
@@ -218,27 +236,62 @@
       n.exclusiveWith.forEach((exId) => {
         if (!nodeMap.has(exId)) {
           errors.push(`Node "${n.id}" references unknown exclusiveWith node "${exId}".`);
+        } else {
+          const other = nodeMap.get(exId);
+          if (!other.exclusiveWith.includes(n.id)) {
+            other.exclusiveWith.push(n.id);
+          }
         }
       });
     });
 
+    // Cycle detection on prerequisites
+    const visitState = new Map(); // 0/undefined = unvisited, 1 = visiting, 2 = done
+    function hasCycle(id) {
+      const st = visitState.get(id);
+      if (st === 1) return true;
+      if (st === 2) return false;
+      visitState.set(id, 1);
+      const node = nodeMap.get(id);
+      if (node) {
+        for (let i = 0; i < node.prerequisites.length; i++) {
+          const pId = node.prerequisites[i].nodeId;
+          if (nodeMap.has(pId) && hasCycle(pId)) return true;
+        }
+      }
+      visitState.set(id, 2);
+      return false;
+    }
+
+    for (let i = 0; i < normalizedNodes.length; i++) {
+      if (hasCycle(normalizedNodes[i].id)) {
+        errors.push(`Prerequisite cycle detected involving node "${normalizedNodes[i].id}".`);
+        break;
+      }
+    }
+
+    // Sanitize history without attaching undefined keys
     const history = Array.isArray(raw.history)
       ? raw.history
           .filter((h) => h && typeof h === 'object')
           .slice(0, 250)
-          .map((h, i) => ({
-            id: typeof h.id === 'string' ? h.id : `evt-${i}`,
-            timestamp: typeof h.timestamp === 'string' ? h.timestamp : new Date().toISOString(),
-            type: typeof h.type === 'string' ? h.type : 'note',
-            summary: typeof h.summary === 'string' ? h.summary : 'Campaign updated',
-            delta: typeof h.delta === 'number' ? h.delta : undefined,
-            cost: typeof h.cost === 'number' ? h.cost : undefined,
-            nodeId: typeof h.nodeId === 'string' ? h.nodeId : undefined,
-            nodeName: typeof h.nodeName === 'string' ? h.nodeName : undefined,
-            level: typeof h.level === 'number' ? h.level : undefined,
-            availableAfter:
-              typeof h.availableAfter === 'number' ? h.availableAfter : undefined,
-          }))
+          .map((h, i) => {
+            const entry = {
+              id: typeof h.id === 'string' ? h.id : `evt-${i}`,
+              timestamp:
+                typeof h.timestamp === 'string' ? h.timestamp : new Date().toISOString(),
+              type: typeof h.type === 'string' ? h.type : 'note',
+              summary: typeof h.summary === 'string' ? h.summary : 'Campaign updated',
+            };
+            if (typeof h.delta === 'number' && Number.isFinite(h.delta)) entry.delta = h.delta;
+            if (typeof h.cost === 'number' && Number.isFinite(h.cost)) entry.cost = h.cost;
+            if (typeof h.nodeId === 'string' && h.nodeId) entry.nodeId = h.nodeId;
+            if (typeof h.level === 'number' && Number.isFinite(h.level)) entry.level = h.level;
+            if (typeof h.availableAfter === 'number' && Number.isFinite(h.availableAfter)) {
+              entry.availableAfter = h.availableAfter;
+            }
+            return entry;
+          })
       : [];
 
     if (errors.length > 0) {
@@ -262,7 +315,7 @@
   }
 
   /**
-   * Serializes campaign data cleanly for the DM JSON editor (uses compact string prereqs when minLevel === 1).
+   * Serializes campaign data cleanly for the JSON editor (uses compact string prereqs when minLevel === 1).
    */
   function serializeForEditor(state) {
     const clean = {
@@ -272,39 +325,31 @@
       availableGold: state.availableGold,
       spentGold: state.spentGold,
       gridSize: state.gridSize,
-      nodes: state.nodes.map((n) => {
-        const obj = {
-          id: n.id,
-          name: n.name,
-          icon: n.icon,
-          x: n.x,
-          y: n.y,
-          currentLevel: n.currentLevel,
-          visibility: n.visibility,
-          ...(n.revealRequirement ? { revealRequirement: n.revealRequirement } : {}),
-          prerequisites: (n.prerequisites || [])
-            .map((p) => {
-              if (typeof p === 'string' && p.trim()) return p.trim();
-              if (p && typeof p === 'object' && typeof p.nodeId === 'string' && p.nodeId.trim()) {
-                const min = p.minLevel === undefined ? 1 : Number(p.minLevel);
-                if (!Number.isFinite(min) || min < 1) return null;
-                return min === 1 ? p.nodeId.trim() : { nodeId: p.nodeId.trim(), minLevel: Math.floor(min) };
-              }
-              return null;
-            })
-            .filter(Boolean),
-          prerequisiteMode: n.prerequisiteMode,
-          exclusiveWith: n.exclusiveWith,
-          levels: n.levels,
-        };
-        return obj;
-      }),
+      nodes: state.nodes.map((n) => ({
+        id: n.id,
+        name: n.name,
+        icon: n.icon,
+        x: n.x,
+        y: n.y,
+        currentLevel: n.currentLevel,
+        visibility: n.visibility,
+        ...(n.revealRequirement ? { revealRequirement: n.revealRequirement } : {}),
+        prerequisites: (n.prerequisites || [])
+          .map(normalizePrereq)
+          .filter(Boolean)
+          .map((p) => (p.minLevel === 1 ? p.nodeId : p)),
+        prerequisiteMode: n.prerequisiteMode,
+        exclusiveWith: n.exclusiveWith,
+        levels: n.levels,
+      })),
       history: state.history,
     };
     return JSON.stringify(clean, null, 2);
   }
 
   ST.Schema = {
+    normalizePrereq,
+    parseStrictNumber,
     validateAndNormalize,
     serializeForEditor,
   };

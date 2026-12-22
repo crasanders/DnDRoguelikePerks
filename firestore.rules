@@ -2,32 +2,42 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Helper: verifies the signed-in Firebase Auth user matches secrets/dm.adminEmail.
+    function getSecrets() {
+      return get(/databases/$(database)/documents/secrets/dm).data;
+    }
+
+    function hasSecrets() {
+      return exists(/databases/$(database)/documents/secrets/dm);
+    }
+
+    // Verifies the signed-in Firebase Auth user matches secrets/dm.adminEmail.
     function isAdmin() {
       return request.auth != null
         && request.auth.token.email is string
-        && get(/databases/$(database)/documents/secrets/dm).data.adminEmail is string
-        && request.auth.token.email.lower()
-           == get(/databases/$(database)/documents/secrets/dm).data.adminEmail.lower();
+        && hasSecrets()
+        && getSecrets().adminEmail is string
+        && getSecrets().adminEmail.size() > 0
+        && request.auth.token.email.lower() == getSecrets().adminEmail.lower();
     }
 
-    // Helper: verifies a DM passphrase write batched with secrets/auth and a strictly newer timestamp.
-    function isValidDmBatchWrite() {
-      return request.resource.data.updatedAt is number
-        && (resource == null || request.resource.data.updatedAt > resource.data.updatedAt)
-        && getAfter(/databases/$(database)/documents/secrets/auth).data.passphrase
-           == get(/databases/$(database)/documents/secrets/dm).data.passphrase
-        && getAfter(/databases/$(database)/documents/secrets/auth).data.updatedAt
-           == request.resource.data.updatedAt;
+    // Verifies an atomic DM batch write using Firestore serverTimestamp (request.time)
+    // and matching campaignId so secrets/auth cannot be replayed across requests or campaigns.
+    function isValidDmBatchWrite(campaignId) {
+      let authAfter = getAfter(/databases/$(database)/documents/secrets/auth).data;
+      let dm = getSecrets();
+      return hasSecrets()
+        && dm.passphrase is string
+        && dm.passphrase.size() > 0
+        && request.resource.data.writtenAt == request.time
+        && authAfter.writtenAt == request.time
+        && authAfter.campaignId == campaignId
+        && authAfter.passphrase == dm.passphrase;
     }
 
     // 1. Private secrets document (never readable or writable by any client).
-    // Create this once manually in Firebase Console:
-    //   Collection: secrets
-    //   Document ID: dm
-    //   Fields:
-    //     passphrase (string) = "your-dm-session-passphrase"
-    //     adminEmail (string) = "your-admin-email@example.com"
+    // Create once in Firebase Console:
+    //   Collection: secrets | Document ID: dm
+    //   Fields: passphrase (string), adminEmail (string)
     match /secrets/dm {
       allow read, write: if false;
     }
@@ -35,30 +45,32 @@ service cloud.firestore {
     // 2. DM passphrase verification gate (write-only, never readable by clients).
     match /secrets/auth {
       allow read: if false;
-      allow write: if request.resource.data.passphrase is string
-        && request.resource.data.updatedAt is number
-        && request.resource.data.passphrase
-           == get(/databases/$(database)/documents/secrets/dm).data.passphrase;
+      allow create, update: if hasSecrets()
+        && getSecrets().passphrase is string
+        && getSecrets().passphrase.size() > 0
+        && request.resource.data.passphrase is string
+        && request.resource.data.writtenAt == request.time
+        && request.resource.data.passphrase == getSecrets().passphrase;
     }
 
     // 3. Admin authorization verification gate (write-only, never readable by clients).
     match /secrets/adminCheck {
       allow read: if false;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin();
     }
 
-    // 4. Campaign tree definition (structure, costs, descriptions, layout coordinates).
+    // 4. Campaign tree definition (structure, costs, coordinates).
     // Public read for players; strictly Admin-only writes.
     match /campaigns/{campaignId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin();
     }
 
     // 5. Live session state (availableGold, spentGold, nodeLevels, nodeVisibility, history).
-    // Public read for players; writable by signed-in Admin OR valid DM passphrase batch.
+    // Public read for players; writable by signed-in Admin OR valid atomic DM batch.
     match /campaigns/{campaignId}/state/session {
       allow read: if true;
-      allow write: if isAdmin() || isValidDmBatchWrite();
+      allow create, update: if isAdmin() || isValidDmBatchWrite(campaignId);
     }
 
     // Deny all other collections by default.

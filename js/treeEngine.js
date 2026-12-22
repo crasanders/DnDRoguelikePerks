@@ -3,18 +3,15 @@
 
   const ST = (global.SkillTree = global.SkillTree || {});
 
-  function clone(obj) {
-    return JSON.parse(JSON.stringify(obj));
-  }
+  ST.NODE_W = 220;
+  ST.NODE_H = 88;
+
+  const VALID_VISIBILITY = new Set(['visible', 'mystery', 'hidden']);
 
   function makeEventId() {
     return 'evt-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
   }
 
-  /**
-   * Builds a symmetric map of mutually exclusive node IDs so specifying
-   * exclusiveWith on either node enforces mutual exclusion on both.
-   */
   function buildExclusionMap(nodes) {
     const map = new Map();
     nodes.forEach((n) => map.set(n.id, new Set()));
@@ -29,51 +26,62 @@
     return map;
   }
 
-  function normalizePrereq(p) {
-    if (typeof p === 'string' && p.trim()) {
-      return { nodeId: p.trim(), minLevel: 1 };
+  /**
+   * Returns a Set of all node IDs that depend (directly or transitively) on rootId.
+   */
+  function getDescendantIds(nodes, rootId) {
+    const childrenMap = new Map();
+    nodes.forEach((n) => {
+      (n.prerequisites || []).forEach((raw) => {
+        const p = ST.Schema.normalizePrereq(raw);
+        if (!p) return;
+        if (!childrenMap.has(p.nodeId)) childrenMap.set(p.nodeId, []);
+        childrenMap.get(p.nodeId).push(n.id);
+      });
+    });
+
+    const descendants = new Set();
+    const queue = [rootId];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      (childrenMap.get(cur) || []).forEach((childId) => {
+        if (!descendants.has(childId)) {
+          descendants.add(childId);
+          queue.push(childId);
+        }
+      });
     }
-    if (p && typeof p === 'object' && typeof p.nodeId === 'string' && p.nodeId.trim()) {
-      const min = p.minLevel === undefined ? 1 : Number(p.minLevel);
-      if (!Number.isFinite(min) || min < 1) return null;
-      return { nodeId: p.nodeId.trim(), minLevel: Math.floor(min) };
-    }
-    return null;
+    return descendants;
   }
 
   /**
-   * Evaluates every node's computed status, unlock reasons, affordability,
-   * mutual exclusions, and visibility for the current viewer (DM vs Player).
+   * Evaluates every node's status, unlock requirements, affordability, exclusions, and visibility.
    */
   function evaluateTree(state, options) {
     const isDmView = Boolean(options && options.isDmView);
     const nodes = state.nodes || [];
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
     const exclusionMap = buildExclusionMap(nodes);
-
     const evaluatedMap = new Map();
 
     nodes.forEach((node) => {
       const maxLevel = node.levels.length;
       const currentLevel = Math.max(0, Math.min(node.currentLevel || 0, maxLevel));
-      const nextLevelIndex = currentLevel < maxLevel ? currentLevel : -1;
-      const nextLevel = nextLevelIndex >= 0 ? node.levels[nextLevelIndex] : null;
+      const nextLevel = currentLevel < maxLevel ? node.levels[currentLevel] : null;
       const nextCost = nextLevel ? nextLevel.cost : null;
 
-      // Evaluate prerequisites
       const prereqDetails = (node.prerequisites || [])
-        .map(normalizePrereq)
+        .map(ST.Schema.normalizePrereq)
         .filter((p) => p && nodeMap.has(p.nodeId))
         .map((p) => {
           const parent = nodeMap.get(p.nodeId);
           const parentLevel = parent ? parent.currentLevel || 0 : 0;
-          const met = parentLevel >= p.minLevel;
           return {
             nodeId: p.nodeId,
             parentName: parent ? parent.name : p.nodeId,
             minLevel: p.minLevel,
             parentLevel,
-            met,
+            met: parentLevel >= p.minLevel,
           };
         });
 
@@ -85,14 +93,14 @@
             : prereqDetails.every((d) => d.met);
       }
 
-      // Evaluate mutual exclusions
       const exclusiveIds = Array.from(exclusionMap.get(node.id) || []);
-      const blockingExclusions = exclusiveIds
-        .map((id) => nodeMap.get(id))
-        .filter((other) => other && (other.currentLevel || 0) > 0);
-      const isExcluded = currentLevel === 0 && blockingExclusions.length > 0;
+      const isExcluded =
+        currentLevel === 0 &&
+        exclusiveIds.some((id) => {
+          const other = nodeMap.get(id);
+          return other && (other.currentLevel || 0) > 0;
+        });
 
-      // Status determination
       let status = 'locked';
       if (currentLevel >= maxLevel) {
         status = 'maxed';
@@ -102,8 +110,6 @@
         status = 'excluded';
       } else if (prereqsMet) {
         status = nextCost !== null && state.availableGold >= nextCost ? 'affordable' : 'available';
-      } else {
-        status = 'locked';
       }
 
       const canPurchaseNext =
@@ -112,13 +118,10 @@
         (currentLevel > 0 || prereqsMet) &&
         state.availableGold >= nextCost;
 
-      // Visibility resolution: hidden and mystery stay hidden/masked until explicitly revealed by the DM
+      // Hidden and mystery nodes stay hidden/masked until the DM explicitly changes visibility
       const rawVisibility = node.visibility || 'visible';
-      const playerHidden = rawVisibility === 'hidden';
-      const playerMystery = rawVisibility === 'mystery';
-
-      const isHiddenForViewer = !isDmView && playerHidden;
-      const isMysteryForViewer = !isDmView && playerMystery;
+      const isHiddenForViewer = !isDmView && rawVisibility === 'hidden';
+      const isMysteryForViewer = !isDmView && rawVisibility === 'mystery';
 
       evaluatedMap.set(node.id, {
         node,
@@ -129,7 +132,6 @@
         prereqDetails,
         prereqsMet,
         exclusiveIds,
-        blockingExclusions,
         isExcluded,
         status,
         canPurchaseNext,
@@ -140,14 +142,14 @@
       });
     });
 
-    // Build prerequisite edges (only between visible nodes for current viewer)
+    // Prerequisite edges (only between visible nodes for current viewer)
     const edges = [];
     nodes.forEach((node) => {
       const childEval = evaluatedMap.get(node.id);
       if (childEval.isHiddenForViewer) return;
 
       (node.prerequisites || [])
-        .map(normalizePrereq)
+        .map(ST.Schema.normalizePrereq)
         .filter(Boolean)
         .forEach((p) => {
           const parentEval = evaluatedMap.get(p.nodeId);
@@ -173,7 +175,7 @@
         });
     });
 
-    // Build deduplicated mutual-exclusion visual links
+    // Deduplicated mutual-exclusion links
     const exclusionLinks = [];
     const seenPairs = new Set();
     nodes.forEach((node) => {
@@ -185,32 +187,26 @@
         const pairKey = [node.id, otherId].sort().join('::');
         if (seenPairs.has(pairKey)) return;
         seenPairs.add(pairKey);
-        exclusionLinks.push({
-          aId: node.id,
-          bId: otherId,
-          resolved: evalA.currentLevel > 0 || evalB.currentLevel > 0,
-        });
+        exclusionLinks.push({ aId: node.id, bId: otherId });
       });
     });
 
-    // Summary stats
+    // Active perks & rank stats (do not leak hidden or mystery node ranks to players)
     const activePerks = [];
     let totalRanksPurchased = 0;
     let totalRanksPossible = 0;
 
     nodes.forEach((node) => {
       const ev = evaluatedMap.get(node.id);
-      if (ev.isHiddenForViewer) return;
+      if (ev.isHiddenForViewer || ev.isMysteryForViewer) return;
       totalRanksPossible += ev.maxLevel;
-      if (ev.currentLevel > 0 && !ev.isMysteryForViewer) {
+      if (ev.currentLevel > 0) {
         totalRanksPurchased += ev.currentLevel;
-        const currentLvlObj = node.levels[ev.currentLevel - 1];
         activePerks.push({
           node,
           currentLevel: ev.currentLevel,
           maxLevel: ev.maxLevel,
-          effect: currentLvlObj.effect,
-          allUnlockedLevels: node.levels.slice(0, ev.currentLevel),
+          effect: node.levels[ev.currentLevel - 1].effect,
           isMaxed: ev.currentLevel >= ev.maxLevel,
         });
       }
@@ -226,7 +222,6 @@
         totalRanksPurchased,
         totalRanksPossible,
         unlockedNodesCount: activePerks.length,
-        visibleNodesCount: nodes.filter((n) => !evaluatedMap.get(n.id).isHiddenForViewer).length,
       },
     };
   }
@@ -234,55 +229,45 @@
   /**
    * Purchases the next level of a node (auto-deducts gold, adds to spentGold, logs history).
    */
-  function purchaseNextLevel(state, nodeId, options) {
-    const freeGrant = Boolean(options && options.free);
-    const force = Boolean(options && options.force);
+  function purchaseNextLevel(state, nodeId) {
     const evalResult = evaluateTree(state, { isDmView: true });
     const ev = evalResult.evaluatedMap.get(nodeId);
     if (!ev) return { ok: false, error: 'Node not found.' };
     if (!ev.nextLevel) return { ok: false, error: 'Upgrade is already at maximum level.' };
-
-    if (!force && !freeGrant) {
-      if (ev.isExcluded) {
-        return { ok: false, error: 'Upgrade is locked out by a mutually exclusive choice.' };
-      }
-      if (ev.currentLevel === 0 && !ev.prereqsMet) {
-        return { ok: false, error: 'Prerequisites have not been met yet.' };
-      }
-      if (state.availableGold < ev.nextCost) {
-        return {
-          ok: false,
-          error: `Not enough gold (needs ${ev.nextCost} ${state.currencyName}, party has ${state.availableGold} ${state.currencyName}).`,
-        };
-      }
+    if (ev.isExcluded) {
+      return { ok: false, error: 'Upgrade is locked out by a mutually exclusive choice.' };
+    }
+    if (ev.currentLevel === 0 && !ev.prereqsMet) {
+      return { ok: false, error: 'Prerequisites have not been met yet.' };
+    }
+    if (state.availableGold < ev.nextCost) {
+      return {
+        ok: false,
+        error: `Not enough gold (needs ${ev.nextCost} ${state.currencyName}, party has ${state.availableGold} ${state.currencyName}).`,
+      };
     }
 
-    const nextState = clone(state);
+    const nextState = ST.Util.clone(state);
     const target = nextState.nodes.find((n) => n.id === nodeId);
     const newLevel = target.currentLevel + 1;
-    const lvlObj = target.levels[newLevel - 1];
-    const cost = freeGrant ? 0 : lvlObj.cost;
+    const cost = target.levels[newLevel - 1].cost;
 
     target.currentLevel = newLevel;
-    if (!freeGrant) {
-      nextState.availableGold = Math.max(0, nextState.availableGold - cost);
-      nextState.spentGold = (nextState.spentGold || 0) + cost;
-    }
-
-    const summary = freeGrant
-      ? `DM granted ${target.name} — Lv ${newLevel} for free`
-      : `Unlocked ${target.name} — Lv ${newLevel} for ${cost.toLocaleString()} ${nextState.currencyName}`;
+    nextState.availableGold = Math.max(0, nextState.availableGold - cost);
+    nextState.spentGold = (nextState.spentGold || 0) + cost;
 
     nextState.history = [
       {
         id: makeEventId(),
         timestamp: new Date().toISOString(),
-        type: freeGrant ? 'grant' : 'purchase',
+        type: 'purchase',
         nodeId: target.id,
-        nodeName: target.name,
         level: newLevel,
         cost,
-        summary,
+        summary: `Unlocked ${target.name} — Lv ${newLevel} for ${ST.Util.formatGold(
+          cost,
+          nextState.currencyName
+        )}`,
         availableAfter: nextState.availableGold,
       },
       ...(nextState.history || []),
@@ -292,29 +277,32 @@
   }
 
   /**
-   * DM-only undo / refund one level of a node.
+   * DM-only undo of the highest purchased rank (refunds the actual cost paid from history, or level cost).
    */
-  function undoLastLevel(state, nodeId, options) {
-    const refund = options && options.refund !== undefined ? Boolean(options.refund) : true;
-    const nextState = clone(state);
+  function undoLastLevel(state, nodeId) {
+    const nextState = ST.Util.clone(state);
     const target = nextState.nodes.find((n) => n.id === nodeId);
     if (!target || target.currentLevel <= 0) {
       return { ok: false, error: 'Node has no purchased levels to undo.' };
     }
 
     const removedLevel = target.currentLevel;
+    const matchingEvt = (nextState.history || []).find(
+      (evt) => evt.type === 'purchase' && evt.nodeId === nodeId && evt.level === removedLevel
+    );
     const lvlObj = target.levels[removedLevel - 1];
-    const cost = lvlObj ? lvlObj.cost : 0;
+    const refundCost =
+      matchingEvt && typeof matchingEvt.cost === 'number'
+        ? matchingEvt.cost
+        : lvlObj
+        ? lvlObj.cost
+        : 0;
 
     target.currentLevel = removedLevel - 1;
-    if (refund && cost > 0) {
-      nextState.availableGold = (nextState.availableGold || 0) + cost;
-      nextState.spentGold = Math.max(0, (nextState.spentGold || 0) - cost);
+    if (refundCost > 0) {
+      nextState.availableGold = (nextState.availableGold || 0) + refundCost;
+      nextState.spentGold = Math.max(0, (nextState.spentGold || 0) - refundCost);
     }
-
-    const summary = refund
-      ? `DM undid ${target.name} Lv ${removedLevel} (refunded ${cost.toLocaleString()} ${nextState.currencyName})`
-      : `DM removed ${target.name} Lv ${removedLevel} (no refund)`;
 
     nextState.history = [
       {
@@ -322,10 +310,12 @@
         timestamp: new Date().toISOString(),
         type: 'undo',
         nodeId: target.id,
-        nodeName: target.name,
         level: removedLevel,
-        delta: refund ? cost : 0,
-        summary,
+        delta: refundCost,
+        summary: `DM undid ${target.name} Lv ${removedLevel} (refunded ${ST.Util.formatGold(
+          refundCost,
+          nextState.currencyName
+        )})`,
         availableAfter: nextState.availableGold,
       },
       ...(nextState.history || []),
@@ -337,37 +327,34 @@
   /**
    * DM gold adjustment (+delta, -delta, or absolute set).
    */
-  function adjustGold(state, { mode, amount, note }) {
-    const num = Math.round(Number(amount));
+  function adjustGold(state, { mode, amount }) {
+    const num = Math.round(ST.Schema.parseStrictNumber(amount));
     if (!Number.isFinite(num)) {
-      return { ok: false, error: 'Invalid gold amount.' };
+      return { ok: false, error: 'Please enter a valid gold amount.' };
     }
 
-    const nextState = clone(state);
+    const nextState = ST.Util.clone(state);
     const prev = nextState.availableGold || 0;
     let nextVal = prev;
-    let delta = 0;
 
     if (mode === 'set') {
       if (num < 0) return { ok: false, error: 'Available gold cannot be negative.' };
       nextVal = num;
-      delta = nextVal - prev;
     } else {
       nextVal = Math.max(0, prev + num);
-      delta = nextVal - prev;
     }
 
+    const delta = nextVal - prev;
     if (delta === 0 && mode !== 'set') {
       return { ok: false, error: 'No change in gold.' };
     }
 
     nextState.availableGold = nextVal;
     const sign = delta >= 0 ? '+' : '';
-    const reason = note && note.trim() ? ` — ${note.trim()}` : '';
     const summary =
       mode === 'set'
-        ? `Available gold set to ${nextVal.toLocaleString()} ${nextState.currencyName} (${sign}${delta.toLocaleString()})${reason}`
-        : `Party gold ${sign}${delta.toLocaleString()} ${nextState.currencyName}${reason}`;
+        ? `Available gold set to ${ST.Util.formatGold(nextVal, nextState.currencyName)} (${sign}${delta.toLocaleString()})`
+        : `Party gold ${sign}${ST.Util.formatGold(delta, nextState.currencyName)}`;
 
     nextState.history = [
       {
@@ -381,25 +368,26 @@
       ...(nextState.history || []),
     ].slice(0, 250);
 
-    return { ok: true, state: nextState };
+    return { ok: true, state: nextState, delta };
   }
 
-  /**
-   * Updates a node's visibility flag (DM quick toggle).
-   */
   function setNodeVisibility(state, nodeId, visibility) {
-    const nextState = clone(state);
+    if (!VALID_VISIBILITY.has(visibility)) {
+      return { ok: false, error: 'Invalid visibility option.' };
+    }
+    const existing = state.nodes.find((n) => n.id === nodeId);
+    if (!existing) return { ok: false, error: 'Node not found.' };
+    if ((existing.visibility || 'visible') === visibility) {
+      return { ok: true, state, unchanged: true };
+    }
+    const nextState = ST.Util.clone(state);
     const target = nextState.nodes.find((n) => n.id === nodeId);
-    if (!target) return { ok: false, error: 'Node not found.' };
     target.visibility = visibility;
     return { ok: true, state: nextState };
   }
 
-  /**
-   * Moves a node on the canvas (snapped to grid).
-   */
   function moveNode(state, nodeId, x, y) {
-    const nextState = clone(state);
+    const nextState = ST.Util.clone(state);
     const target = nextState.nodes.find((n) => n.id === nodeId);
     if (!target) return { ok: false, error: 'Node not found.' };
     target.x = Math.round(x);
@@ -407,65 +395,45 @@
     return { ok: true, state: nextState };
   }
 
-  function slugify(str) {
-    return (
-      String(str || 'upgrade')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'upgrade'
-    );
-  }
-
   function generateUniqueNodeId(state, baseName) {
     const existing = new Set((state.nodes || []).map((n) => n.id));
-    const base = slugify(baseName);
+    const base = ST.Util.slugify(baseName);
     if (!existing.has(base)) return base;
     let i = 2;
     while (existing.has(`${base}-${i}`)) i++;
     return `${base}-${i}`;
   }
 
-  /**
-   * Creates a new node at (x, y) snapped to gridSize.
-   */
   function createNode(state, pos) {
-    const nextState = clone(state);
+    const nextState = ST.Util.clone(state);
     const grid = nextState.gridSize || 40;
     const rawX = pos && Number.isFinite(pos.x) ? pos.x : 200;
     const rawY = pos && Number.isFinite(pos.y) ? pos.y : 200;
-    const x = Math.round(rawX / grid) * grid;
-    const y = Math.round(rawY / grid) * grid;
     const id = generateUniqueNodeId(nextState, 'new-upgrade');
 
-    const newNode = {
+    nextState.nodes.push({
       id,
       name: 'New Upgrade',
       icon: 'sparkles',
-      x,
-      y,
+      x: Math.round(rawX / grid) * grid,
+      y: Math.round(rawY / grid) * grid,
       currentLevel: 0,
       visibility: 'visible',
       revealRequirement: '',
       prerequisites: [],
       prerequisiteMode: 'all',
       exclusiveWith: [],
-      levels: [
-        {
-          cost: 100,
-          effect: 'Describe what this upgrade grants to the party.',
-        },
-      ],
-    };
+      levels: [{ cost: 100, effect: 'Describe what this upgrade grants to the party.' }],
+    });
 
-    nextState.nodes.push(newNode);
     return { ok: true, state: nextState, nodeId: id };
   }
 
   /**
-   * Updates an existing node's editable fields and synchronizes symmetric exclusions.
+   * Updates an existing node's editable fields, prevents cycles, and keeps exclusions symmetric.
    */
   function updateNode(state, nodeId, patch) {
-    const nextState = clone(state);
+    const nextState = ST.Util.clone(state);
     const idx = nextState.nodes.findIndex((n) => n.id === nodeId);
     if (idx === -1) return { ok: false, error: 'Node not found.' };
 
@@ -480,59 +448,73 @@
     const cleanLevels = [];
     for (let i = 0; i < patch.levels.length; i++) {
       const lvl = patch.levels[i];
-      const cost = Math.round(Number(lvl.cost));
+      const cost = Math.round(ST.Schema.parseStrictNumber(lvl.cost));
       const effect = String(lvl.effect || '').trim();
       if (!Number.isFinite(cost) || cost < 0) {
         return { ok: false, error: `Level ${i + 1} cost must be 0 or greater.` };
       }
       if (!effect) {
-        return { ok: false, error: `Level ${i + 1} effect description cannot be empty.` };
+        return { ok: false, error: `Level ${i + 1} effect cannot be empty.` };
       }
       cleanLevels.push({ cost, effect });
     }
 
+    const x = ST.Schema.parseStrictNumber(patch.x);
+    const y = ST.Schema.parseStrictNumber(patch.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return { ok: false, error: 'Grid X and Y must be valid numbers.' };
+    }
+
     const validIds = new Set(nextState.nodes.map((n) => n.id));
+    const descendants = getDescendantIds(nextState.nodes, nodeId);
     const cleanPrereqs = [];
     const seenPrereqIds = new Set();
-    (patch.prerequisites || []).forEach((p) => {
-      const norm = normalizePrereq(p);
-      if (!norm || norm.nodeId === nodeId || !validIds.has(norm.nodeId)) return;
-      if (seenPrereqIds.has(norm.nodeId)) return;
+
+    for (let i = 0; i < (patch.prerequisites || []).length; i++) {
+      const norm = ST.Schema.normalizePrereq(patch.prerequisites[i]);
+      if (!norm || norm.nodeId === nodeId || !validIds.has(norm.nodeId)) continue;
+      if (descendants.has(norm.nodeId)) {
+        return { ok: false, error: 'That prerequisite would create a circular dependency.' };
+      }
+      if (seenPrereqIds.has(norm.nodeId)) continue;
       seenPrereqIds.add(norm.nodeId);
       const parent = nextState.nodes.find((n) => n.id === norm.nodeId);
-      const clampedMin = Math.max(1, Math.min(norm.minLevel, parent ? parent.levels.length : norm.minLevel));
+      const clampedMin = Math.max(
+        1,
+        Math.min(norm.minLevel, parent ? parent.levels.length : norm.minLevel)
+      );
       cleanPrereqs.push({ nodeId: norm.nodeId, minLevel: clampedMin });
-    });
+    }
 
     const nextExclusiveSet = new Set(
       (patch.exclusiveWith || [])
         .map((id) => String(id || '').trim())
-        .filter((id) => id && id !== nodeId && validIds.has(id))
+        .filter((id) => id && id !== nodeId && validIds.has(id) && !seenPrereqIds.has(id))
     );
 
-    const x = Number.isFinite(Number(patch.x)) ? Math.round(Number(patch.x)) : existing.x;
-    const y = Number.isFinite(Number(patch.y)) ? Math.round(Number(patch.y)) : existing.y;
-    const vis = ['visible', 'mystery', 'hidden'].includes(patch.visibility)
+    const vis = VALID_VISIBILITY.has(patch.visibility)
       ? patch.visibility
       : existing.visibility || 'visible';
-    const prereqMode = patch.prerequisiteMode === 'any' ? 'any' : 'all';
+    const nextCurrentLevel = Math.min(existing.currentLevel || 0, cleanLevels.length);
+    const sessionChanged =
+      vis !== (existing.visibility || 'visible') || nextCurrentLevel !== (existing.currentLevel || 0);
 
     nextState.nodes[idx] = {
       ...existing,
       name,
       icon: String(patch.icon || '').trim() || 'sparkles',
-      x,
-      y,
+      x: Math.round(x),
+      y: Math.round(y),
       visibility: vis,
       revealRequirement: String(patch.revealRequirement || '').trim(),
       prerequisites: cleanPrereqs,
-      prerequisiteMode: prereqMode,
+      prerequisiteMode: patch.prerequisiteMode === 'any' ? 'any' : 'all',
       exclusiveWith: Array.from(nextExclusiveSet),
       levels: cleanLevels,
-      currentLevel: Math.min(existing.currentLevel || 0, cleanLevels.length),
+      currentLevel: nextCurrentLevel,
     };
 
-    // Keep exclusiveWith symmetric across all other nodes
+    // Keep exclusiveWith symmetric and clamp child minLevels if this node's levels shrank
     nextState.nodes.forEach((other) => {
       if (other.id === nodeId) return;
       const otherSet = new Set(other.exclusiveWith || []);
@@ -542,13 +524,8 @@
         otherSet.delete(nodeId);
       }
       other.exclusiveWith = Array.from(otherSet);
-    });
-
-    // Also clamp any child node's minLevel referencing this node if levels shrank
-    nextState.nodes.forEach((other) => {
-      if (other.id === nodeId) return;
       other.prerequisites = (other.prerequisites || [])
-        .map(normalizePrereq)
+        .map(ST.Schema.normalizePrereq)
         .filter(Boolean)
         .map((p) =>
           p.nodeId === nodeId
@@ -557,20 +534,17 @@
         );
     });
 
-    return { ok: true, state: nextState };
+    return { ok: true, state: nextState, sessionChanged };
   }
 
-  /**
-   * Duplicates an existing node cleanly offset on the grid.
-   */
   function duplicateNode(state, nodeId) {
-    const nextState = clone(state);
+    const nextState = ST.Util.clone(state);
     const source = nextState.nodes.find((n) => n.id === nodeId);
     if (!source) return { ok: false, error: 'Node not found.' };
 
     const grid = nextState.gridSize || 40;
     const newId = generateUniqueNodeId(nextState, `${source.id}-copy`);
-    const copy = clone(source);
+    const copy = ST.Util.clone(source);
     copy.id = newId;
     copy.name = `${source.name} (Copy)`;
     copy.x = Math.round((source.x + grid) / grid) * grid;
@@ -582,20 +556,18 @@
     return { ok: true, state: nextState, nodeId: newId };
   }
 
-  /**
-   * Deletes a node and strips dangling references from other nodes.
-   */
   function deleteNode(state, nodeId) {
-    const nextState = clone(state);
-    const exists = nextState.nodes.some((n) => n.id === nodeId);
-    if (!exists) return { ok: false, error: 'Node not found.' };
+    const nextState = ST.Util.clone(state);
+    if (!nextState.nodes.some((n) => n.id === nodeId)) {
+      return { ok: false, error: 'Node not found.' };
+    }
 
     nextState.nodes = nextState.nodes
       .filter((n) => n.id !== nodeId)
       .map((n) => ({
         ...n,
         prerequisites: (n.prerequisites || [])
-          .map(normalizePrereq)
+          .map(ST.Schema.normalizePrereq)
           .filter((p) => p && p.nodeId !== nodeId),
         exclusiveWith: (n.exclusiveWith || []).filter((exId) => exId !== nodeId),
       }));
@@ -603,16 +575,13 @@
     return { ok: true, state: nextState };
   }
 
-  /**
-   * Updates campaign-level metadata (name, subtitle, currency, gridSize).
-   */
   function updateCampaignSettings(state, settings) {
-    const nextState = clone(state);
+    const nextState = ST.Util.clone(state);
     const name = String(settings.campaignName || '').trim();
     if (!name) return { ok: false, error: 'Campaign name cannot be empty.' };
 
     const currency = String(settings.currencyName || '').trim() || 'gp';
-    const grid = Math.round(Number(settings.gridSize));
+    const grid = Math.round(ST.Schema.parseStrictNumber(settings.gridSize));
     if (!Number.isFinite(grid) || grid < 10 || grid > 200) {
       return { ok: false, error: 'Grid snap size must be between 10 and 200 px.' };
     }
@@ -625,15 +594,14 @@
   }
 
   /**
-   * Auto-arranges all nodes into a clean top-to-bottom layered DAG layout:
-   * - All root/standalone nodes sit on the top row (row 0)
-   * - Longest-path depth placement so multi-parent merges sit below all parents
-   * - Barycenter ordering minimizes edge crossings while preserving left-to-right intent
-   * - Mutually exclusive pairs are aligned on the same row and kept adjacent with extra gap for the OR badge
-   * - Snapped cleanly to gridSize with guaranteed zero overlaps
+   * Lean top-to-bottom layered auto-arrange:
+   * - All root/standalone nodes sit on Row 0; children placed by longest-path depth
+   * - Connected components stay grouped; mutually exclusive pairs sit adjacent with extra OR gap
+   * - Alternating barycenter + adjacent-swap crossing minimization keeps connections clean
+   * - Snaps cleanly to gridSize with guaranteed zero overlaps
    */
   function autoArrangeNodes(state) {
-    const nextState = clone(state);
+    const nextState = ST.Util.clone(state);
     const nodes = nextState.nodes || [];
     if (nodes.length === 0) return { ok: true, state: nextState, previousPositions: {} };
 
@@ -642,15 +610,13 @@
       previousPositions[n.id] = { x: n.x, y: n.y };
     });
 
-    const NODE_W = 220;
     const grid = Math.max(10, Number(nextState.gridSize) || 40);
     const snap = (v) => Math.round(v / grid) * grid;
     const ceilGrid = (v) => Math.ceil(v / grid) * grid;
 
     const rowPitch = Math.max(ceilGrid(200), grid * 4);
-    const stdStep = ceilGrid(NODE_W + 16);
-    const exclStep = ceilGrid(NODE_W + 52);
-    const compGapBonus = grid;
+    const stdStep = ceilGrid(ST.NODE_W + 16);
+    const exclStep = ceilGrid(ST.NODE_W + 52);
 
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
     const exclMap = buildExclusionMap(nodes);
@@ -659,54 +625,42 @@
 
     nodes.forEach((n) => {
       (n.prerequisites || [])
-        .map(normalizePrereq)
+        .map(ST.Schema.normalizePrereq)
         .filter((p) => p && p.nodeId !== n.id && nodeMap.has(p.nodeId))
         .forEach((p) => {
-          if (!parentsOf.get(n.id).includes(p.nodeId)) {
-            parentsOf.get(n.id).push(p.nodeId);
-          }
-          if (!childrenOf.get(p.nodeId).includes(n.id)) {
-            childrenOf.get(p.nodeId).push(n.id);
-          }
+          if (!parentsOf.get(n.id).includes(p.nodeId)) parentsOf.get(n.id).push(p.nodeId);
+          if (!childrenOf.get(p.nodeId).includes(n.id)) childrenOf.get(p.nodeId).push(n.id);
         });
     });
 
-    // 1. Longest-path row assignment (cycle-safe)
+    // 1. Longest-path row assignment (cycle-safe) + align exclusive pairs
     const rowOf = new Map();
     const visiting = new Set();
-
     function computeRow(id) {
       if (rowOf.has(id)) return rowOf.get(id);
       if (visiting.has(id)) return 0;
       visiting.add(id);
-      const parents = parentsOf.get(id) || [];
       let r = 0;
-      parents.forEach((pId) => {
+      (parentsOf.get(id) || []).forEach((pId) => {
         r = Math.max(r, computeRow(pId) + 1);
       });
       visiting.delete(id);
       rowOf.set(id, r);
       return r;
     }
-
     nodes.forEach((n) => computeRow(n.id));
 
-    // Align mutually exclusive pairs to the same row, then re-push descendants down
     for (let pass = 0; pass < nodes.length; pass++) {
       let changed = false;
       nodes.forEach((n) => {
         (exclMap.get(n.id) || []).forEach((otherId) => {
-          const rA = rowOf.get(n.id);
-          const rB = rowOf.get(otherId);
-          if (rA !== rB) {
-            const maxR = Math.max(rA, rB);
+          const maxR = Math.max(rowOf.get(n.id), rowOf.get(otherId));
+          if (rowOf.get(n.id) !== maxR || rowOf.get(otherId) !== maxR) {
             rowOf.set(n.id, maxR);
             rowOf.set(otherId, maxR);
             changed = true;
           }
         });
-      });
-      nodes.forEach((n) => {
         const myRow = rowOf.get(n.id);
         (childrenOf.get(n.id) || []).forEach((cId) => {
           if (rowOf.get(cId) <= myRow) {
@@ -718,537 +672,311 @@
       if (!changed) break;
     }
 
-    // 2. Identify connected components (preserve existing left-to-right average X)
+    // 2. Group connected components preserving existing left-to-right average X
     const compOf = new Map();
     const compMeta = [];
-    let compIdx = 0;
-
     nodes.forEach((start) => {
       if (compOf.has(start.id)) return;
-      const queue = [start.id];
+      const cid = compMeta.length;
+      const q = [start.id];
       const members = [];
-      compOf.set(start.id, compIdx);
-      while (queue.length > 0) {
-        const cur = queue.shift();
+      compOf.set(start.id, cid);
+      while (q.length > 0) {
+        const cur = q.shift();
         members.push(cur);
-        const neighbors = [
-          ...(parentsOf.get(cur) || []),
-          ...(childrenOf.get(cur) || []),
-          ...Array.from(exclMap.get(cur) || []),
-        ];
-        neighbors.forEach((nb) => {
-          if (nodeMap.has(nb) && !compOf.has(nb)) {
-            compOf.set(nb, compIdx);
-            queue.push(nb);
+        [...(parentsOf.get(cur) || []), ...(childrenOf.get(cur) || []), ...exclMap.get(cur)].forEach(
+          (nb) => {
+            if (nodeMap.has(nb) && !compOf.has(nb)) {
+              compOf.set(nb, cid);
+              q.push(nb);
+            }
           }
-        });
+        );
       }
-      const avgX =
-        members.reduce((sum, id) => sum + (nodeMap.get(id).x || 0), 0) / members.length;
-      compMeta.push({ id: compIdx, members, avgX });
-      compIdx++;
+      const avgX = members.reduce((s, id) => s + (nodeMap.get(id).x || 0), 0) / members.length;
+      compMeta.push({ id: cid, avgX });
     });
-
     compMeta.sort((a, b) => a.avgX - b.avgX);
     const compRank = new Map(compMeta.map((c, idx) => [c.id, idx]));
 
-    // 3. Group nodes into rows & insert virtual corridor spacers for skip-row edges
+    // 3. Bucket into rows and order via barycenter + adjacent-swap crossing minimization
     let maxRow = 0;
     rowOf.forEach((r) => {
       if (r > maxRow) maxRow = r;
     });
-
     const rows = Array.from({ length: maxRow + 1 }, () => []);
-    nodes.forEach((n) => {
-      rows[rowOf.get(n.id)].push(n.id);
-    });
+    nodes.forEach((n) => rows[rowOf.get(n.id)].push(n.id));
 
-    const isDummy = new Set();
-    const dummyX = new Map();
-    const layoutParentsOf = new Map(nodes.map((n) => [n.id, []]));
-    const layoutChildrenOf = new Map(nodes.map((n) => [n.id, []]));
-    let dummyCounter = 0;
-
-    nodes.forEach((n) => {
-      const cRow = rowOf.get(n.id);
-      (parentsOf.get(n.id) || []).forEach((pId) => {
-        const pRow = rowOf.get(pId);
-        if (cRow - pRow <= 1) {
-          layoutParentsOf.get(n.id).push(pId);
-          layoutChildrenOf.get(pId).push(n.id);
-          return;
-        }
-        // Split skip-row edge into single-row hops via virtual corridor nodes
-        let prev = pId;
-        const pX = nodeMap.get(pId).x || 0;
-        const cX = n.x || 0;
-        const comp = compOf.get(pId);
-        const span = cRow - pRow;
-        for (let r = pRow + 1; r < cRow; r++) {
-          const dId = `__corridor_${dummyCounter++}`;
-          isDummy.add(dId);
-          rowOf.set(dId, r);
-          compOf.set(dId, comp);
-          dummyX.set(dId, pX + ((cX - pX) * (r - pRow)) / span);
-          layoutParentsOf.set(dId, [prev]);
-          layoutChildrenOf.set(dId, []);
-          layoutChildrenOf.get(prev).push(dId);
-          rows[r].push(dId);
-          prev = dId;
-        }
-        layoutParentsOf.get(n.id).push(prev);
-        layoutChildrenOf.get(prev).push(n.id);
-      });
-    });
-
-    // Initial ordering within each row
-    rows.forEach((row) => {
-      row.sort((a, b) => {
-        const ca = compRank.get(compOf.get(a));
-        const cb = compRank.get(compOf.get(b));
-        if (ca !== cb) return ca - cb;
-        const xa = isDummy.has(a) ? dummyX.get(a) : nodeMap.get(a).x || 0;
-        const xb = isDummy.has(b) ? dummyX.get(b) : nodeMap.get(b).x || 0;
-        if (xa !== xb) return xa - xb;
-        const na = isDummy.has(a) ? a : nodeMap.get(a).name;
-        const nb = isDummy.has(b) ? b : nodeMap.get(b).name;
-        return na.localeCompare(nb);
-      });
-    });
-
-    // Helper: cluster same-row mutually exclusive nodes into atomic adjacent units
-    function extractRowUnits(rowIds, scoreMap) {
-      const inRow = new Set(rowIds);
-      const visited = new Set();
-      const units = [];
-
-      rowIds.forEach((id) => {
-        if (visited.has(id)) return;
-        const group = [];
-        const q = [id];
-        visited.add(id);
-        while (q.length > 0) {
-          const cur = q.shift();
-          group.push(cur);
-          if (!isDummy.has(cur)) {
-            (exclMap.get(cur) || []).forEach((otherId) => {
-              if (inRow.has(otherId) && !visited.has(otherId)) {
-                visited.add(otherId);
-                q.push(otherId);
-              }
-            });
-          }
-        }
-        if (scoreMap) {
-          group.sort((a, b) => scoreMap.get(a) - scoreMap.get(b));
-        }
-        const avgScore = scoreMap
-          ? group.reduce((s, gid) => s + scoreMap.get(gid), 0) / group.length
-          : 0;
-        units.push({
-          ids: group,
-          comp: compRank.get(compOf.get(group[0])),
-          score: avgScore,
-        });
-      });
-
-      return units;
-    }
-
-    function buildExclusiveUnits(rowIds, scoreMap) {
-      const units = extractRowUnits(rowIds, scoreMap);
-      units.sort((a, b) => a.comp - b.comp || a.score - b.score);
-      return units.flatMap((u) => u.ids);
-    }
-
-    // Exact crossing counter between two adjacent rows
-    function countBetweenRows(upperRow, lowerRow) {
-      if (!upperRow || !lowerRow || upperRow.length < 2 || lowerRow.length < 2) return 0;
-      const upperPos = new Map();
-      upperRow.forEach((id, i) => upperPos.set(id, i));
-      const lowerPos = new Map();
-      lowerRow.forEach((id, i) => lowerPos.set(id, i));
-
-      const edgePairs = [];
-      upperRow.forEach((u) => {
-        const uIdx = upperPos.get(u);
-        (layoutChildrenOf.get(u) || []).forEach((v) => {
-          if (lowerPos.has(v)) {
-            edgePairs.push([uIdx, lowerPos.get(v)]);
-          }
-        });
-      });
-
-      let crossings = 0;
-      for (let i = 0; i < edgePairs.length; i++) {
-        const u1 = edgePairs[i][0];
-        const v1 = edgePairs[i][1];
-        for (let j = i + 1; j < edgePairs.length; j++) {
-          const u2 = edgePairs[j][0];
-          const v2 = edgePairs[j][1];
-          if ((u1 < u2 && v1 > v2) || (u1 > u2 && v1 < v2)) {
-            crossings++;
-          }
-        }
-      }
-      return crossings;
-    }
-
-    function countRowLocalCrossings(rowGrid, r) {
-      let total = 0;
-      if (r > 0) total += countBetweenRows(rowGrid[r - 1], rowGrid[r]);
-      if (r < maxRow) total += countBetweenRows(rowGrid[r], rowGrid[r + 1]);
-      return total;
-    }
-
-    function countTotalCrossings(rowGrid) {
-      let total = 0;
-      for (let r = 0; r < maxRow; r++) {
-        total += countBetweenRows(rowGrid[r], rowGrid[r + 1]);
-      }
-      return total;
-    }
-
-    function runBarycenter(rowGrid, passes) {
-      for (let iter = 0; iter < passes; iter++) {
-        // Top-down pass
-        for (let r = 1; r <= maxRow; r++) {
-          const posMap = new Map();
-          rowGrid[r - 1].forEach((id, idx) => posMap.set(id, idx));
-          const scores = new Map();
-          rowGrid[r].forEach((id, idx) => {
-            const ps = (layoutParentsOf.get(id) || []).filter((p) => posMap.has(p));
-            scores.set(
-              id,
-              ps.length > 0 ? ps.reduce((s, p) => s + posMap.get(p), 0) / ps.length : idx
-            );
-          });
-          rowGrid[r] = buildExclusiveUnits(rowGrid[r], scores);
-        }
-
-        // Bottom-up pass
-        for (let r = maxRow - 1; r >= 0; r--) {
-          const posMap = new Map();
-          rowGrid[r + 1].forEach((id, idx) => posMap.set(id, idx));
-          const scores = new Map();
-          rowGrid[r].forEach((id, idx) => {
-            const cs = (layoutChildrenOf.get(id) || []).filter((c) => posMap.has(c));
-            scores.set(
-              id,
-              cs.length > 0 ? cs.reduce((s, c) => s + posMap.get(c), 0) / cs.length : idx
-            );
-          });
-          rowGrid[r] = buildExclusiveUnits(rowGrid[r], scores);
-        }
-      }
-    }
-
-    // Optimize a single row's unit order & internal exclusive-pair orientation against exact crossings
-    function optimizeRowExact(rowGrid, r) {
-      const units = extractRowUnits(rowGrid[r], null);
-      if (units.length <= 1 && units.every((u) => u.ids.length <= 1)) return false;
-
-      let bestCross = countRowLocalCrossings(rowGrid, r);
-      let improved = false;
-
-      // Group units by connected component so separate subtrees stay cleanly grouped
-      const byComp = new Map();
-      units.forEach((u) => {
-        if (!byComp.has(u.comp)) byComp.set(u.comp, []);
-        byComp.get(u.comp).push(u);
-      });
-      const compKeys = Array.from(byComp.keys()).sort((a, b) => a - b);
-
-      function flattenFromComps() {
-        const out = [];
-        compKeys.forEach((ck) => {
-          byComp.get(ck).forEach((u) => {
-            u.ids.forEach((id) => out.push(id));
-          });
-        });
-        return out;
-      }
-
-      // First try flipping any multi-node mutually exclusive group internally
-      compKeys.forEach((ck) => {
-        const list = byComp.get(ck);
-        list.forEach((u) => {
-          if (u.ids.length === 2) {
-            u.ids.reverse();
-            rowGrid[r] = flattenFromComps();
-            const c = countRowLocalCrossings(rowGrid, r);
-            if (c < bestCross) {
-              bestCross = c;
-              improved = true;
-            } else {
-              u.ids.reverse();
-              rowGrid[r] = flattenFromComps();
-            }
-          }
-        });
-      });
-
-      // Optimize unit order within each component
-      compKeys.forEach((ck) => {
-        const list = byComp.get(ck);
-        if (list.length <= 1) return;
-
-        if (list.length <= 6) {
-          // Exact permutation search (<= 720 permutations)
-          let bestPerm = list.slice();
-
-          function permute(start) {
-            if (bestCross === 0) return;
-            if (start === list.length) {
-              rowGrid[r] = flattenFromComps();
-              const c = countRowLocalCrossings(rowGrid, r);
-              if (c < bestCross) {
-                bestCross = c;
-                bestPerm = list.slice();
-                improved = true;
-              }
-              return;
-            }
-            for (let i = start; i < list.length; i++) {
-              const tmp = list[start];
-              list[start] = list[i];
-              list[i] = tmp;
-              permute(start + 1);
-              list[i] = list[start];
-              list[start] = tmp;
-              if (bestCross === 0) return;
-            }
-          }
-
-          permute(0);
-          byComp.set(ck, bestPerm);
-          rowGrid[r] = flattenFromComps();
-        } else {
-          // Pairwise swap hill-climbing for wide rows
-          let swapped = true;
-          while (swapped && bestCross > 0) {
-            swapped = false;
-            for (let i = 0; i < list.length; i++) {
-              for (let j = i + 1; j < list.length; j++) {
-                const tmp = list[i];
-                list[i] = list[j];
-                list[j] = tmp;
-                rowGrid[r] = flattenFromComps();
-                const c = countRowLocalCrossings(rowGrid, r);
-                if (c < bestCross) {
-                  bestCross = c;
-                  swapped = true;
-                  improved = true;
-                } else {
-                  list[j] = list[i];
-                  list[i] = tmp;
-                  rowGrid[r] = flattenFromComps();
-                }
-              }
-            }
-          }
-        }
-      });
-
-      return improved;
-    }
-
-    function polishCrossings(rowGrid) {
-      for (let sweep = 0; sweep < 10; sweep++) {
-        if (countTotalCrossings(rowGrid) === 0) break;
-        let anyImproved = false;
-        for (let r = 0; r <= maxRow; r++) {
-          if (optimizeRowExact(rowGrid, r)) anyImproved = true;
-        }
-        for (let r = maxRow; r >= 0; r--) {
-          if (optimizeRowExact(rowGrid, r)) anyImproved = true;
-        }
-        if (!anyImproved) break;
-      }
-    }
-
-    // 4. Multi-start crossing minimization (original X, DFS preorder, and reversed X)
-    const candidateGrids = [];
-
-    // Candidate A: existing left-to-right order
-    candidateGrids.push(rows.map((r) => r.slice()));
-
-    // Candidate B: DFS preorder from roots
-    const dfsOrder = new Map();
-    let dfsCounter = 0;
-    const dfsSeen = new Set();
-    function dfsVisit(id) {
-      if (dfsSeen.has(id)) return;
-      dfsSeen.add(id);
-      dfsOrder.set(id, dfsCounter++);
-      (layoutChildrenOf.get(id) || []).forEach(dfsVisit);
-    }
-    rows[0].forEach(dfsVisit);
-    rows.forEach((r) => r.forEach(dfsVisit));
-    candidateGrids.push(
-      rows.map((r) =>
-        r.slice().sort((a, b) => {
-          const ca = compRank.get(compOf.get(a));
-          const cb = compRank.get(compOf.get(b));
-          return ca - cb || dfsOrder.get(a) - dfsOrder.get(b);
-        })
+    rows.forEach((row) =>
+      row.sort(
+        (a, b) =>
+          compRank.get(compOf.get(a)) - compRank.get(compOf.get(b)) ||
+          (nodeMap.get(a).x || 0) - (nodeMap.get(b).x || 0)
       )
     );
 
-    // Candidate C: reversed initial order within components
-    candidateGrids.push(
-      rows.map((r) => {
-        const rev = r.slice().reverse();
-        return rev.sort((a, b) => compRank.get(compOf.get(a)) - compRank.get(compOf.get(b)));
-      })
-    );
-
-    let bestRows = candidateGrids[0];
-    let bestCrossings = Infinity;
-
-    candidateGrids.forEach((gridCandidate) => {
-      runBarycenter(gridCandidate, 8);
-      polishCrossings(gridCandidate);
-      const c = countTotalCrossings(gridCandidate);
-      if (c < bestCrossings) {
-        bestCrossings = c;
-        bestRows = gridCandidate;
-      }
-    });
-
-    for (let r = 0; r <= maxRow; r++) {
-      rows[r] = bestRows[r];
+    function groupUnits(rowIds, scoreMap) {
+      const inRow = new Set(rowIds);
+      const seen = new Set();
+      const units = [];
+      rowIds.forEach((id) => {
+        if (seen.has(id)) return;
+        const group = [];
+        const q = [id];
+        seen.add(id);
+        while (q.length > 0) {
+          const cur = q.shift();
+          group.push(cur);
+          exclMap.get(cur).forEach((otherId) => {
+            if (inRow.has(otherId) && !seen.has(otherId)) {
+              seen.add(otherId);
+              q.push(otherId);
+            }
+          });
+        }
+        if (scoreMap) group.sort((a, b) => scoreMap.get(a) - scoreMap.get(b));
+        const score = scoreMap
+          ? group.reduce((s, g) => s + scoreMap.get(g), 0) / group.length
+          : 0;
+        units.push({ ids: group, comp: compRank.get(compOf.get(group[0])), score });
+      });
+      return units;
     }
 
-    // 5. Horizontal coordinate assignment with guaranteed minimum gaps & open edge corridors
-    const halfDummyStep = ceilGrid(NODE_W / 2 + 24);
-    const dummyToDummyStep = Math.max(grid, 32);
+    function countCrossings(rA, rB) {
+      if (!rA || !rB) return 0;
+      const posA = new Map(rA.map((id, i) => [id, i]));
+      const posB = new Map(rB.map((id, i) => [id, i]));
+      const pairs = [];
+      rA.forEach((u) => {
+        (childrenOf.get(u) || []).forEach((v) => {
+          if (posB.has(v)) pairs.push([posA.get(u), posB.get(v)]);
+        });
+      });
+      let count = 0;
+      for (let i = 0; i < pairs.length; i++) {
+        for (let j = i + 1; j < pairs.length; j++) {
+          if (
+            (pairs[i][0] < pairs[j][0] && pairs[i][1] > pairs[j][1]) ||
+            (pairs[i][0] > pairs[j][0] && pairs[i][1] < pairs[j][1])
+          ) {
+            count++;
+          }
+        }
+      }
+      return count;
+    }
 
-    function requiredStepBetween(prevId, currId) {
-      const aDum = isDummy.has(prevId);
-      const bDum = isDummy.has(currId);
-      if (aDum && bDum) return dummyToDummyStep;
-      if (aDum || bDum) return halfDummyStep;
-      if (exclMap.get(prevId) && exclMap.get(prevId).has(currId)) return exclStep;
-      if (compOf.get(prevId) !== compOf.get(currId)) return stdStep + compGapBonus;
+    function rowCrossings(r) {
+      return (
+        (r > 0 ? countCrossings(rows[r - 1], rows[r]) : 0) +
+        (r < maxRow ? countCrossings(rows[r], rows[r + 1]) : 0)
+      );
+    }
+
+    // 4 alternating barycenter passes
+    for (let iter = 0; iter < 4; iter++) {
+      for (let r = 1; r <= maxRow; r++) {
+        const pos = new Map();
+        for (let pr = 0; pr < r; pr++) rows[pr].forEach((id, i) => pos.set(id, i));
+        const scores = new Map();
+        rows[r].forEach((id, i) => {
+          const ps = (parentsOf.get(id) || []).filter((p) => pos.has(p));
+          scores.set(id, ps.length ? ps.reduce((s, p) => s + pos.get(p), 0) / ps.length : i);
+        });
+        const units = groupUnits(rows[r], scores).sort((a, b) => a.comp - b.comp || a.score - b.score);
+        rows[r] = units.flatMap((u) => u.ids);
+      }
+      for (let r = maxRow - 1; r >= 0; r--) {
+        const pos = new Map();
+        for (let cr = r + 1; cr <= maxRow; cr++) rows[cr].forEach((id, i) => pos.set(id, i));
+        const scores = new Map();
+        rows[r].forEach((id, i) => {
+          const cs = (childrenOf.get(id) || []).filter((c) => pos.has(c));
+          scores.set(id, cs.length ? cs.reduce((s, c) => s + pos.get(c), 0) / cs.length : i);
+        });
+        const units = groupUnits(rows[r], scores).sort((a, b) => a.comp - b.comp || a.score - b.score);
+        rows[r] = units.flatMap((u) => u.ids);
+      }
+    }
+
+    // Adjacent-swap + exclusive-pair-flip polish until crossings stop dropping
+    for (let sweep = 0; sweep < 6; sweep++) {
+      let improved = false;
+      for (let r = 0; r <= maxRow; r++) {
+        const units = groupUnits(rows[r], null);
+        let best = rowCrossings(r);
+        if (best === 0) continue;
+
+        units.forEach((u) => {
+          if (u.ids.length === 2) {
+            u.ids.reverse();
+            rows[r] = units.flatMap((x) => x.ids);
+            const c = rowCrossings(r);
+            if (c < best) {
+              best = c;
+              improved = true;
+            } else {
+              u.ids.reverse();
+              rows[r] = units.flatMap((x) => x.ids);
+            }
+          }
+        });
+
+        for (let i = 0; i < units.length - 1; i++) {
+          if (units[i].comp !== units[i + 1].comp) continue;
+          const tmp = units[i];
+          units[i] = units[i + 1];
+          units[i + 1] = tmp;
+          rows[r] = units.flatMap((x) => x.ids);
+          const c = rowCrossings(r);
+          if (c < best) {
+            best = c;
+            improved = true;
+          } else {
+            units[i + 1] = units[i];
+            units[i] = tmp;
+            rows[r] = units.flatMap((x) => x.ids);
+          }
+        }
+      }
+      if (!improved) break;
+    }
+
+    // 4. Horizontal coordinate assignment with symmetric centering & guaranteed zero overlaps
+    function stepBetween(prevId, currId) {
+      if (exclMap.get(prevId).has(currId)) return exclStep;
+      if (compOf.get(prevId) !== compOf.get(currId)) return stdStep + grid;
       return stdStep;
     }
 
-    function enforceRowSpacing(rowIds, xMap) {
-      if (rowIds.length <= 1) return;
-      for (let i = 1; i < rowIds.length; i++) {
-        const prev = rowIds[i - 1];
-        const curr = rowIds[i];
-        const minStep = requiredStepBetween(prev, curr);
-        if (xMap.get(curr) < xMap.get(prev) + minStep) {
-          xMap.set(curr, xMap.get(prev) + minStep);
+    // Centered 1D packing (Pool Adjacent Violators): preserves order & minimum spacing
+    // while centering merged blocks on their weighted average target X (no rightward drift).
+    function placeRowCentered(rowIds, targets, weights, xMap) {
+      if (rowIds.length === 0) return;
+      const blocks = [];
+      for (let i = 0; i < rowIds.length; i++) {
+        const id = rowIds[i];
+        const w = weights.has(id) ? weights.get(id) : 1;
+        const t = targets.get(id);
+        let blk = {
+          start: i,
+          end: i,
+          offsets: [0],
+          weightedSum: w * t,
+          totalWeight: w,
+          x0: t,
+        };
+        while (blocks.length > 0) {
+          const prev = blocks[blocks.length - 1];
+          const gap = stepBetween(rowIds[prev.end], rowIds[blk.start]);
+          const prevRight = prev.x0 + prev.offsets[prev.offsets.length - 1];
+          if (prevRight + gap <= blk.x0 + 1e-6) break;
+
+          const shift = prev.offsets[prev.offsets.length - 1] + gap;
+          for (let k = 0; k < blk.offsets.length; k++) {
+            prev.offsets.push(blk.offsets[k] + shift);
+          }
+          prev.weightedSum += blk.weightedSum - blk.totalWeight * shift;
+          prev.totalWeight += blk.totalWeight;
+          prev.end = blk.end;
+          prev.x0 = prev.weightedSum / prev.totalWeight;
+          blk = blocks.pop();
         }
+        blocks.push(blk);
       }
+      blocks.forEach((b) => {
+        for (let i = b.start; i <= b.end; i++) {
+          xMap.set(rowIds[i], b.x0 + b.offsets[i - b.start]);
+        }
+      });
     }
 
     const xOf = new Map();
-
-    // Initial centered layout per row
     rows.forEach((row) => {
       if (row.length === 0) return;
       let cursor = 0;
-      const localX = [0];
+      const xs = [0];
       for (let i = 1; i < row.length; i++) {
-        cursor += requiredStepBetween(row[i - 1], row[i]);
-        localX.push(cursor);
+        cursor += stepBetween(row[i - 1], row[i]);
+        xs.push(cursor);
       }
-      const spanMid = (localX[0] + localX[localX.length - 1]) / 2;
-      row.forEach((id, i) => xOf.set(id, localX[i] - spanMid));
+      const mid = (xs[0] + xs[xs.length - 1]) / 2;
+      row.forEach((id, i) => xOf.set(id, xs[i] - mid));
     });
 
-    // Gentle alignment passes (align children toward parents, then parents toward children)
+    // Alternating top-down + bottom-up passes, ending bottom-up so parents sit centered over children
     for (let pass = 0; pass < 3; pass++) {
-      // Bottom-up: center parents over their children
-      for (let r = maxRow - 1; r >= 0; r--) {
-        const row = rows[r];
-        row.forEach((id) => {
-          const cs = layoutChildrenOf.get(id) || [];
-          if (cs.length > 0) {
-            const avg = cs.reduce((s, c) => s + xOf.get(c), 0) / cs.length;
-            xOf.set(id, avg);
-          }
-        });
-        enforceRowSpacing(row, xOf);
-        if (row.length > 0) {
-          const targetMid =
-            row.reduce((s, id) => {
-              const cs = layoutChildrenOf.get(id) || [];
-              return s + (cs.length ? cs.reduce((a, c) => a + xOf.get(c), 0) / cs.length : xOf.get(id));
-            }, 0) / row.length;
-          const curMid = (xOf.get(row[0]) + xOf.get(row[row.length - 1])) / 2;
-          const shift = targetMid - curMid;
-          if (Math.abs(shift) > 1) {
-            row.forEach((id) => xOf.set(id, xOf.get(id) + shift));
-          }
-        }
-      }
-
-      // Top-down: align children under their parents
       for (let r = 1; r <= maxRow; r++) {
         const row = rows[r];
+        const targets = new Map();
+        const weights = new Map();
         row.forEach((id) => {
-          const ps = layoutParentsOf.get(id) || [];
-          if (ps.length > 0) {
-            const avg = ps.reduce((s, p) => s + xOf.get(p), 0) / ps.length;
-            xOf.set(id, avg);
+          const ps = parentsOf.get(id) || [];
+          if (ps.length) {
+            targets.set(id, ps.reduce((s, p) => s + xOf.get(p), 0) / ps.length);
+            weights.set(id, 1);
+          } else {
+            targets.set(id, xOf.get(id));
+            weights.set(id, 0.001);
           }
         });
-        enforceRowSpacing(row, xOf);
-        if (row.length > 0) {
-          const targetMid =
-            row.reduce((s, id) => {
-              const ps = layoutParentsOf.get(id) || [];
-              return s + (ps.length ? ps.reduce((a, p) => a + xOf.get(p), 0) / ps.length : xOf.get(id));
-            }, 0) / row.length;
-          const curMid = (xOf.get(row[0]) + xOf.get(row[row.length - 1])) / 2;
-          const shift = targetMid - curMid;
-          if (Math.abs(shift) > 1) {
-            row.forEach((id) => xOf.set(id, xOf.get(id) + shift));
+        placeRowCentered(row, targets, weights, xOf);
+      }
+
+      for (let r = maxRow - 1; r >= 0; r--) {
+        const row = rows[r];
+        const targets = new Map();
+        const weights = new Map();
+        row.forEach((id) => {
+          const cs = childrenOf.get(id) || [];
+          if (cs.length) {
+            targets.set(id, cs.reduce((s, c) => s + xOf.get(c), 0) / cs.length);
+            weights.set(id, 1);
+          } else {
+            targets.set(id, xOf.get(id));
+            weights.set(id, (parentsOf.get(id) || []).length ? 0.2 : 0.001);
+          }
+        });
+        // Keep standalone nodes (no parents or children) tucked beside adjacent anchored nodes
+        for (let i = 0; i < row.length; i++) {
+          const id = row[i];
+          if (weights.get(id) > 0.01) continue;
+          if (i + 1 < row.length && weights.get(row[i + 1]) >= 1) {
+            targets.set(id, targets.get(row[i + 1]) - stepBetween(id, row[i + 1]));
+          } else if (i > 0 && weights.get(row[i - 1]) >= 1) {
+            targets.set(id, targets.get(row[i - 1]) + stepBetween(row[i - 1], id));
           }
         }
+        placeRowCentered(row, targets, weights, xOf);
       }
     }
 
-    // Final grid snap & strict zero-overlap verification per row (preserving corridors between real nodes)
+    // Final grid snap + strict spacing verification
     rows.forEach((row) => {
       row.forEach((id) => xOf.set(id, snap(xOf.get(id))));
       for (let i = 1; i < row.length; i++) {
-        const prev = row[i - 1];
-        const curr = row[i];
-        const minStep = requiredStepBetween(prev, curr);
-        if (xOf.get(curr) < xOf.get(prev) + minStep) {
-          xOf.set(curr, xOf.get(prev) + minStep);
-        }
+        const minX = xOf.get(row[i - 1]) + stepBetween(row[i - 1], row[i]);
+        if (xOf.get(row[i]) < minX) xOf.set(row[i], minX);
       }
     });
 
-    // Normalize coordinates so leftmost real node starts cleanly at x = 0 and top row at y = grid
     let minX = Infinity;
     nodes.forEach((n) => {
-      const val = xOf.get(n.id);
-      if (val < minX) minX = val;
+      if (xOf.get(n.id) < minX) minX = xOf.get(n.id);
     });
-    const baseOffsetX = Number.isFinite(minX) ? -minX : 0;
-    const baseOffsetY = grid;
+    const offsetX = Number.isFinite(minX) ? -minX : 0;
 
     nextState.nodes.forEach((n) => {
-      n.x = snap(xOf.get(n.id) + baseOffsetX);
-      n.y = baseOffsetY + rowOf.get(n.id) * rowPitch;
+      n.x = snap(xOf.get(n.id) + offsetX);
+      n.y = grid + rowOf.get(n.id) * rowPitch;
     });
 
     return { ok: true, state: nextState, previousPositions };
   }
 
-  /**
-   * Restores saved (x, y) node coordinates (used by Undo after Auto-Arrange).
-   */
   function restoreNodePositions(state, positionsMap) {
-    const nextState = clone(state);
+    const nextState = ST.Util.clone(state);
     nextState.nodes.forEach((n) => {
       if (positionsMap && positionsMap[n.id]) {
         n.x = Math.round(positionsMap[n.id].x);
@@ -1260,6 +988,7 @@
 
   ST.Engine = {
     evaluateTree,
+    getDescendantIds,
     purchaseNextLevel,
     undoLastLevel,
     adjustGold,

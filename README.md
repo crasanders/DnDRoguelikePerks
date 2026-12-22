@@ -11,8 +11,8 @@ No Node.js, build step, or server is required—it works immediately by opening 
 | Role | How to Access | Capabilities |
 | :--- | :--- | :--- |
 | **Player** | Default public URL | View-only tree, inspect all upgrade levels & costs, view Active Perks and History. |
-| **DM Mode** *(Session use)* | Click **DM** in the top bar & enter passphrase | Purchase upgrades (auto gold accounting), Grant Free, Undo Lv, adjust party gold (`± Gold`), toggle node Player Visibility (`Visible` / `Mystery` / `Hidden`), and preview `Player View`. Cannot edit JSON or drag nodes. |
-| **Admin Mode** *(Campaign setup)* | Append `#admin` to the URL (e.g. `index.html#admin`) & sign in with Email + Password | All DM controls **plus** visual node editing (click any node to edit text, icons, costs, levels, prerequisites, exclusions, duplicate/delete), **+ Add Node** (or double-click empty canvas), **Settings** (campaign name, currency, grid snap), **drag-to-move nodes**, and **Edit JSON** (`.json` import/export & backups). Stays signed in across refreshes until you click **Sign Out**. |
+| **DM Mode** *(Session use)* | Click **DM** in the top bar & enter passphrase | Purchase upgrades (auto gold accounting), Undo Lv, adjust party gold (`± Gold`), toggle node Player Visibility (`Visible` / `Mystery` / `Hidden`), and preview `Player View`. Cannot edit JSON or drag nodes. |
+| **Admin Mode** *(Campaign setup)* | Append `#admin` to the URL (e.g. `index.html#admin`) & sign in with Email + Password | All DM controls **plus** visual node editing (click any node to edit text, icons, costs, levels, prerequisites, exclusions, duplicate/delete), **Add Node** (or double-click empty canvas), **Arrange** (auto-layout), **Costs** (total & per-upgrade cost breakdown), **Settings** (campaign name, subtitle, currency, grid snap), **drag-to-move nodes** (hold `Alt` to disable grid snap), and **Edit JSON** (`.json` import/export & backups). Stays signed in across refreshes until you click **Sign Out**. |
 
 ---
 
@@ -119,6 +119,18 @@ Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign 
 }
 ```
 
+### Top-Level Fields
+| Field | Default | Description |
+| :--- | :---: | :--- |
+| `campaignName` | `"Party Skill Tree"` | Title displayed in the top bar. |
+| `subtitle` | `""` | Optional subtitle shown under the campaign name. |
+| `currencyName` | `"gp"` | Currency suffix used for costs and gold totals. |
+| `availableGold` | `0` | Current party gold available to spend. |
+| `spentGold` | `0` | Cumulative gold spent on upgrades (shown in Active Perks). |
+| `gridSize` | `40` | Grid snap spacing in pixels (`10`–`200`) when dragging nodes in Admin mode. |
+| `nodes` | `[]` | Array of upgrade node objects (see below). |
+| `history` | `[]` | Optional ledger of recent purchases, undos, and gold changes (newest first). |
+
 ### Node Fields
 | Field | Required | Default | Description |
 | :--- | :---: | :---: | :--- |
@@ -133,10 +145,3 @@ Sign in as Admin (`#admin`) and click **Edit JSON** to edit the entire campaign 
 | `prerequisites` | No | `[]` | Array of parent IDs (`"char-level"`) or `{ "nodeId": "char-level", "minLevel": 2 }`. |
 | `prerequisiteMode` | No | `"all"` | `"all"` (AND) or `"any"` (OR) when a node has multiple prerequisites. |
 | `exclusiveWith` | No | `[]` | Array of node IDs mutually exclusive with this node (applied symmetrically). |
-
-### Keyboard Shortcuts
-- `F` — Fit skill tree to screen
-- `+` / `-` — Zoom in / out
-- `Ctrl+S` / `Cmd+S` — Save current node edits in Admin mode
-- `Esc` — Close open drawer or modal
-- Hold `Alt` while dragging a node in Admin mode — Temporarily disable grid snapping

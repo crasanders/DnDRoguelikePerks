@@ -31,7 +31,7 @@
       <div class="topbar-center">
         <div class="gold-hud" aria-label="Party Gold">
           <div class="gold-metric gold-metric--available">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="8" cy="8" r="6"/>
               <path d="M18.09 10.37A6 6 0 1 1 10.34 18"/>
               <path d="M7 6h1v4"/>
@@ -49,7 +49,7 @@
         <div id="gold-popover" class="popover hidden">
           <div class="popover-title">Adjust Party Gold</div>
           <div class="gold-custom-stack">
-            <input id="gold-custom-amount" type="number" class="field-input" placeholder="Amount (e.g. 150)" min="0" />
+            <input id="gold-custom-amount" type="number" step="1" class="field-input" placeholder="Amount (e.g. 150)" min="0" aria-label="Gold amount" />
             <div class="gold-action-row">
               <button id="gold-add-btn" type="button" class="btn btn--sm">+ Add</button>
               <button id="gold-sub-btn" type="button" class="btn btn--sm">- Sub</button>
@@ -61,7 +61,7 @@
 
       <div class="topbar-right">
         <button id="perks-btn" type="button" class="btn" title="View all active party perks">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
             <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
           </svg>
@@ -70,14 +70,14 @@
         </button>
 
         <button id="history-btn" type="button" class="btn btn--ghost" title="Purchase & gold history">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>
           </svg>
           <span class="hide-sm">History</span>
         </button>
 
         <button id="dm-unlock-btn" type="button" class="btn btn--ghost" title="Unlock DM controls">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
           </svg>
           <span>DM</span>
@@ -86,13 +86,13 @@
         <div id="dm-toolbar" class="dm-toolbar hidden">
           <span id="role-badge" class="role-pill role-pill--dm">DM</span>
           <button id="admin-add-node-btn" type="button" class="btn btn--primary-subtle hidden" title="Add a new upgrade node (or double-click canvas)">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 12h14"/><path d="M12 5v14"/>
             </svg>
             <span class="hide-sm">Add Node</span>
           </button>
           <button id="admin-arrange-btn" type="button" class="btn btn--ghost hidden" title="Auto-arrange all nodes into a clean top-to-bottom layout">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="9" y="3" width="6" height="5" rx="1"/>
               <rect x="3" y="16" width="6" height="5" rx="1"/>
               <rect x="15" y="16" width="6" height="5" rx="1"/>
@@ -101,13 +101,13 @@
             <span class="hide-sm">Arrange</span>
           </button>
           <button id="admin-costs-btn" type="button" class="btn btn--ghost hidden" title="View total and per-upgrade gold cost breakdown">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/>
             </svg>
             <span class="hide-sm">Costs</span>
           </button>
           <button id="admin-settings-btn" type="button" class="btn btn--ghost hidden" title="Campaign settings">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/>
               <line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/>
               <line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/>
@@ -116,13 +116,13 @@
             <span class="hide-sm">Settings</span>
           </button>
           <button id="dm-json-btn" type="button" class="btn btn--ghost hidden" title="Open live JSON editor (Admin only)">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
             </svg>
             <span class="hide-sm">Edit JSON</span>
           </button>
           <button id="dm-preview-btn" type="button" class="btn btn--ghost" title="Preview as Player (hides controls &amp; hidden nodes)">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>
             </svg>
             <span class="hide-sm">Player View</span>
@@ -156,20 +156,20 @@
 
     <!-- Bottom-left Canvas Controls -->
     <div class="canvas-controls" aria-label="Canvas controls">
-      <button id="zoom-out-btn" type="button" class="icon-btn" title="Zoom out (-)">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/></svg>
+      <button id="zoom-out-btn" type="button" class="icon-btn" title="Zoom out" aria-label="Zoom out">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/></svg>
       </button>
       <span id="zoom-readout" class="zoom-readout">100%</span>
-      <button id="zoom-in-btn" type="button" class="icon-btn" title="Zoom in (+)">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+      <button id="zoom-in-btn" type="button" class="icon-btn" title="Zoom in" aria-label="Zoom in">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
       </button>
-      <button id="fit-view-btn" type="button" class="icon-btn" title="Fit tree to view (F)">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <button id="fit-view-btn" type="button" class="icon-btn" title="Fit tree to view" aria-label="Fit tree to view">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
         </svg>
       </button>
-      <button id="legend-btn" type="button" class="icon-btn" title="Status color legend">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <button id="legend-btn" type="button" class="icon-btn" title="Status color legend" aria-label="Status color legend">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>
         </svg>
       </button>
@@ -186,7 +186,7 @@
     </div>
 
     <!-- Slide-Over Detail / Perks / History Drawer -->
-    <aside id="side-drawer" class="side-drawer" aria-live="polite"></aside>
+    <aside id="side-drawer" class="side-drawer"></aside>
 
     <!-- DM Passphrase Modal -->
     <div id="dm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dm-modal-title">
@@ -194,13 +194,13 @@
         <div class="modal-header">
           <h3 id="dm-modal-title" class="modal-title">Unlock DM Mode</h3>
           <button id="dm-modal-close" type="button" class="icon-btn" aria-label="Close">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
         </div>
         <form id="dm-passphrase-form">
           <div class="modal-body">
             <p id="dm-passphrase-hint" class="hint-text"></p>
-            <input id="dm-passphrase-input" type="password" class="field-input" placeholder="Enter DM passphrase" autocomplete="current-password" required />
+            <input id="dm-passphrase-input" type="password" class="field-input" placeholder="Enter DM passphrase" aria-label="DM passphrase" autocomplete="current-password" required />
             <div id="dm-passphrase-error" class="error-text"></div>
           </div>
           <div class="modal-footer">
@@ -219,7 +219,7 @@
         <div class="modal-header">
           <h3 id="admin-modal-title" class="modal-title">Admin Sign-In</h3>
           <button id="admin-modal-close" type="button" class="icon-btn" aria-label="Close">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
         </div>
         <form id="admin-signin-form">
@@ -251,7 +251,7 @@
         <div class="modal-header">
           <h3 id="settings-modal-title" class="modal-title">Campaign Settings</h3>
           <button id="settings-modal-close" type="button" class="icon-btn" aria-label="Close">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
         </div>
         <form id="settings-form">
@@ -292,7 +292,7 @@
         <div class="modal-header">
           <h3 id="json-modal-title" class="modal-title">Live Skill Tree JSON Editor</h3>
           <button id="json-modal-close" type="button" class="icon-btn" aria-label="Close">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
         </div>
         <div class="modal-body modal-body--editor">
@@ -310,7 +310,7 @@
 
           <div id="json-validation-errors" class="json-errors hidden"></div>
 
-          <textarea id="json-editor-textarea" class="json-textarea" spellcheck="false"></textarea>
+          <textarea id="json-editor-textarea" class="json-textarea" aria-label="Skill tree JSON" spellcheck="false"></textarea>
         </div>
         <div class="modal-footer">
           <span class="hint-text">Tip: Drag nodes on the canvas in Admin mode to update <code>x</code> and <code>y</code> automatically (hold Alt to disable grid snap).</span>
@@ -326,7 +326,7 @@
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
     <!-- Scripts (Classic defer scripts so index.html also works directly via file://) -->
-    <script defer src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/lucide@1/dist/umd/lucide.min.js"></script>
     <script defer src="./config.js"></script>
     <script defer src="./js/icons.js"></script>
     <script defer src="./js/starterData.js"></script>

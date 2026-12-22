@@ -4,7 +4,8 @@
   const ST = (global.SkillTree = global.SkillTree || {});
 
   function createStarterData() {
-    const now = new Date().toISOString();
+    const baseMs = Date.now();
+    const ts = (offsetMin) => new Date(baseMs - offsetMin * 60000).toISOString();
     return {
       campaignName: 'The Shattered Vault',
       subtitle: 'Permanent Roguelite Party Upgrades',
@@ -251,34 +252,32 @@
       ],
       history: [
         {
-          id: 'evt-seed-1',
-          timestamp: now,
-          type: 'gold',
-          delta: 800,
-          summary: 'Expedition treasury funded (+800 gp)',
-          availableAfter: 800,
+          id: 'evt-seed-3',
+          timestamp: ts(0),
+          type: 'purchase',
+          nodeId: 'healing-potions',
+          level: 1,
+          cost: 150,
+          summary: 'Unlocked Potion of Healing — Lv 1 for 150 gp',
+          availableAfter: 450,
         },
         {
           id: 'evt-seed-2',
-          timestamp: now,
+          timestamp: ts(2),
           type: 'purchase',
           nodeId: 'char-level',
-          nodeName: 'Character Level',
           level: 1,
           cost: 200,
           summary: 'Unlocked Character Level — Lv 1 for 200 gp',
           availableAfter: 600,
         },
         {
-          id: 'evt-seed-3',
-          timestamp: now,
-          type: 'purchase',
-          nodeId: 'healing-potions',
-          nodeName: 'Potion of Healing',
-          level: 1,
-          cost: 150,
-          summary: 'Unlocked Potion of Healing — Lv 1 for 150 gp',
-          availableAfter: 450,
+          id: 'evt-seed-1',
+          timestamp: ts(5),
+          type: 'gold',
+          delta: 800,
+          summary: 'Expedition treasury funded (+800 gp)',
+          availableAfter: 800,
         },
       ],
     };

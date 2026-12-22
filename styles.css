@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-canvas: #0b0d11;
   --bg-surface: #12151d;
   --bg-elevated: #181c26;
@@ -57,8 +58,24 @@ body {
 
 button,
 input,
-textarea {
+textarea,
+select {
   font-family: inherit;
+}
+
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.skill-node:focus-visible,
+.rel-chip:focus-visible,
+.perk-summary-card:focus-visible,
+.cost-card:focus-visible,
+.history-item.is-clickable:focus-visible,
+.mini-icon-btn:focus-visible,
+.vis-btn:focus-visible,
+.toast-action-btn:focus-visible,
+.mini-chip-x:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 
 .hidden {
@@ -110,7 +127,7 @@ textarea {
 .campaign-title {
   margin: 0;
   font-size: 14.5px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.015em;
   color: var(--text-primary);
   white-space: nowrap;
@@ -137,7 +154,6 @@ textarea {
 .gold-hud {
   display: flex;
   align-items: center;
-  gap: 14px;
   padding: 6px 14px;
   border-radius: 10px;
   background: var(--bg-surface);
@@ -167,16 +183,6 @@ textarea {
   color: var(--amber);
 }
 
-.gold-metric--spent .gold-metric-value {
-  color: var(--text-secondary);
-}
-
-.gold-divider {
-  width: 1px;
-  height: 18px;
-  background: var(--border-subtle);
-}
-
 /* Right Controls */
 .topbar-right {
   display: flex;
@@ -200,7 +206,7 @@ textarea {
   border-radius: 6px;
   font-family: var(--font-mono);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
@@ -242,7 +248,8 @@ textarea {
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 500;
+  text-decoration: none;
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
   white-space: nowrap;
@@ -273,7 +280,7 @@ textarea {
   background: var(--amber);
   border-color: var(--amber);
   color: #0b0d11;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .btn--primary:hover:not(:disabled) {
@@ -526,7 +533,6 @@ textarea {
   font-weight: 600;
 }
 
-.edge-exclusion line,
 .edge-exclusion path {
   fill: none;
   stroke: rgba(244, 63, 94, 0.32);
@@ -534,7 +540,6 @@ textarea {
   stroke-dasharray: 4 5;
 }
 
-.edge-exclusion.is-highlighted line,
 .edge-exclusion.is-highlighted path {
   stroke: rgba(244, 63, 94, 0.7);
   stroke-width: 2;
@@ -709,7 +714,7 @@ textarea {
   border-radius: 5px;
   font-family: var(--font-mono);
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.05em;
   background: #1e2433;
   border: 1px solid rgba(148, 163, 184, 0.35);
@@ -726,7 +731,7 @@ textarea {
   font-size: 10px;
   background: var(--amber);
   color: #0b0d11;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .node-top {
@@ -811,10 +816,6 @@ textarea {
 }
 
 .node-cost--muted {
-  color: var(--text-muted);
-}
-
-.node-next-title {
   color: var(--text-muted);
 }
 
@@ -938,6 +939,10 @@ textarea {
   min-width: 0;
 }
 
+.drawer-title-group > div {
+  min-width: 0;
+}
+
 .drawer-icon {
   width: 40px;
   height: 40px;
@@ -969,8 +974,9 @@ textarea {
 .drawer-title {
   margin: 0;
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .drawer-body {
@@ -1120,11 +1126,6 @@ textarea {
   color: var(--text-primary);
 }
 
-.level-subtitle {
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-
 .level-tag {
   display: inline-flex;
   align-items: center;
@@ -1203,16 +1204,10 @@ textarea {
   align-items: center;
   justify-content: space-between;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--amber);
-}
-
-.dm-coords-chip {
-  font-family: var(--font-mono);
-  color: var(--text-muted);
-  font-weight: 500;
 }
 
 .dm-hint-line {
@@ -1270,7 +1265,7 @@ textarea {
   background: transparent;
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
   padding: 4px 8px;
   border-radius: 5px;
   cursor: pointer;
@@ -1305,7 +1300,7 @@ textarea {
 .stat-val {
   font-family: var(--font-mono);
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -1421,6 +1416,9 @@ textarea {
 }
 
 .history-item.is-clickable {
+  width: 100%;
+  text-align: left;
+  color: inherit;
   cursor: pointer;
 }
 
@@ -1523,7 +1521,7 @@ textarea {
 .modal-title {
   margin: 0;
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .modal-body {
@@ -1680,7 +1678,7 @@ textarea {
   background: var(--amber-soft);
   color: var(--amber);
   font-size: 11.5px;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -1717,7 +1715,7 @@ textarea {
   border-radius: 5px;
   font-family: var(--font-mono);
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   background: var(--amber-soft);
   color: var(--amber);
   vertical-align: middle;
@@ -1750,7 +1748,7 @@ textarea {
 .admin-session-rank {
   font-family: var(--font-mono);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--sky);
 }
 
@@ -1770,6 +1768,11 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.costs-sort-row .detail-section-label,
+.admin-section-head .detail-section-label {
+  margin-bottom: 0;
 }
 
 .admin-stack {
@@ -1819,11 +1822,6 @@ textarea {
   outline: none;
 }
 
-.field-textarea:focus,
-.field-select:focus {
-  border-color: var(--amber);
-}
-
 .field-select {
   width: 100%;
   height: 32px;
@@ -1835,6 +1833,11 @@ textarea {
   font-size: 12.5px;
   outline: none;
   cursor: pointer;
+}
+
+.field-textarea:focus,
+.field-select:focus {
+  border-color: var(--amber);
 }
 
 .field-label-row {
@@ -1874,7 +1877,7 @@ textarea {
 .admin-level-badge {
   font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--amber);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1930,7 +1933,7 @@ textarea {
 .admin-rel-name {
   flex: 1;
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -2094,7 +2097,7 @@ textarea {
 .cost-card-total {
   font-family: var(--font-mono);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--amber);
   white-space: nowrap;
 }
@@ -2155,6 +2158,12 @@ textarea {
 }
 
 /* Responsive adjustments */
+@media (max-width: 1180px) {
+  .dm-toolbar .hide-sm {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .campaign-subtitle,
   .gold-metric-label {
@@ -2166,7 +2175,6 @@ textarea {
   }
   .gold-hud {
     padding: 5px 10px;
-    gap: 10px;
   }
   .btn span.hide-sm {
     display: none;

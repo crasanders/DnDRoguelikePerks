@@ -3,18 +3,6 @@
 
   const ST = (global.SkillTree = global.SkillTree || {});
 
-  function escapeHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function formatGold(amount, currency) {
-    return `${Number(amount || 0).toLocaleString()} ${currency || 'gp'}`;
-  }
-
   function formatTimestamp(iso) {
     try {
       const d = new Date(iso);
@@ -48,9 +36,27 @@
     }
   }
 
+  function drawerHeaderHtml(iconHtml, iconTone, eyebrow, title) {
+    const { escapeHtml } = ST.Util;
+    return `
+      <div class="drawer-header">
+        <div class="drawer-title-group">
+          <div class="drawer-icon drawer-icon--${iconTone}">${iconHtml}</div>
+          <div>
+            ${eyebrow ? `<div class="drawer-category">${escapeHtml(eyebrow)}</div>` : ''}
+            <h2 class="drawer-title">${escapeHtml(title)}</h2>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" data-action="close-drawer" aria-label="Close panel">
+          ${ST.Icons.render('x', 18)}
+        </button>
+      </div>
+    `;
+  }
+
   function renderNodeDetailDrawer(container, state, evalResult, nodeId, options) {
+    const { escapeHtml, formatGold } = ST.Util;
     const canManageSession = Boolean(options && options.canManageSession);
-    const canEditStructure = Boolean(options && options.canEditStructure);
     const ev = evalResult.evaluatedMap.get(nodeId);
     if (!ev || ev.isHiddenForViewer) {
       container.innerHTML = '';
@@ -63,17 +69,18 @@
     const badge = statusBadgeInfo(ev);
 
     const headerIcon = isMystery
-      ? ST.Icons.render('circle-help', 22)
+      ? ST.Icons.render('circle-question-mark', 22)
       : ST.Icons.render(node.icon, 22);
     const headerTitle = isMystery ? '???' : node.name;
 
-    // Prerequisites block
+    // Prerequisites block (hide hidden parents; mask mystery parents' level)
     let prereqHtml = '';
     const validPrereqs = (ev.prereqDetails || []).filter((p) => {
       if (!p || !p.nodeId || !Number.isFinite(p.minLevel) || p.minLevel < 1) return false;
       const parentEval = evalResult.evaluatedMap.get(p.nodeId);
       return !(parentEval && parentEval.isHiddenForViewer);
     });
+
     if (validPrereqs.length > 0) {
       const modeLabel =
         validPrereqs.length > 1
@@ -85,16 +92,18 @@
       const chips = validPrereqs
         .map((p) => {
           const parentEval = evalResult.evaluatedMap.get(p.nodeId);
-          const parentName =
-            parentEval && parentEval.isMysteryForViewer ? '???' : p.parentName;
-          const icon = p.met ? ST.Icons.render('check', 13) : ST.Icons.render('lock', 13);
+          const isMysteryParent = Boolean(parentEval && parentEval.isMysteryForViewer);
+          const parentName = isMysteryParent ? '???' : p.parentName;
+          const icon =
+            !isMysteryParent && p.met ? ST.Icons.render('check', 13) : ST.Icons.render('lock', 13);
+          const lvlLabel = isMysteryParent ? `Lv ?/${p.minLevel}` : `Lv ${p.parentLevel}/${p.minLevel}`;
           return `
-            <button type="button" class="rel-chip ${p.met ? 'is-met' : 'is-unmet'}" data-jump-node="${escapeHtml(
-              p.nodeId
-            )}">
+            <button type="button" class="rel-chip ${
+              !isMysteryParent && p.met ? 'is-met' : ''
+            }" data-jump-node="${escapeHtml(p.nodeId)}">
               ${icon}
               <span>${escapeHtml(parentName)}</span>
-              <span class="rel-chip-lvl">Lv ${p.parentLevel}/${p.minLevel}</span>
+              <span class="rel-chip-lvl">${lvlLabel}</span>
             </button>
           `;
         })
@@ -116,7 +125,7 @@
           const otherEv = evalResult.evaluatedMap.get(otherId);
           if (!otherEv || otherEv.isHiddenForViewer) return '';
           const otherName = otherEv.isMysteryForViewer ? '???' : otherEv.node.name;
-          const picked = otherEv.currentLevel > 0;
+          const picked = !otherEv.isMysteryForViewer && otherEv.currentLevel > 0;
           return `
             <button type="button" class="rel-chip rel-chip--exclusive ${
               picked ? 'is-blocking' : ''
@@ -146,7 +155,7 @@
       const hasHint = Boolean(node.revealRequirement);
       levelsHtml = `
         <div class="mystery-box">
-          ${ST.Icons.render('circle-help', 24)}
+          ${ST.Icons.render('circle-question-mark', 24)}
           <div>
             <div class="mystery-title">${hasHint ? 'Requirement to Reveal' : 'Details Hidden'}</div>
             <p class="mystery-text">${escapeHtml(
@@ -162,7 +171,8 @@
           const isPurchased = rank <= ev.currentLevel;
           const isCurrentActive = rank === ev.currentLevel;
           const isNext = rank === ev.currentLevel + 1 && !ev.isExcluded;
-          const isAffordableNext = isNext && (ev.prereqsMet || ev.currentLevel > 0) && state.availableGold >= lvl.cost;
+          const isUnlockedNext = isNext && (ev.prereqsMet || ev.currentLevel > 0);
+          const isAffordableNext = isUnlockedNext && state.availableGold >= lvl.cost;
 
           const cardClass = [
             'level-card',
@@ -180,11 +190,7 @@
             statusTag = `<span class="level-tag level-tag--active">${ST.Icons.render('check', 12)} Active</span>`;
           } else if (isPurchased) {
             statusTag = `<span class="level-tag level-tag--done">${ST.Icons.render('check', 12)} Unlocked</span>`;
-          } else if (isNext && ev.prereqsMet) {
-            statusTag = `<span class="level-tag ${
-              isAffordableNext ? 'level-tag--amber' : 'level-tag--slate'
-            }">Next</span>`;
-          } else if (isNext && ev.currentLevel > 0) {
+          } else if (isUnlockedNext) {
             statusTag = `<span class="level-tag ${
               isAffordableNext ? 'level-tag--amber' : 'level-tag--slate'
             }">Next</span>`;
@@ -215,22 +221,19 @@
       `;
     }
 
-    // DM / Admin Actions Panel
+    // DM Session Controls Footer
     let dmFooterHtml = '';
     if (canManageSession) {
       const nextRank = ev.currentLevel + 1;
-      const canBuy = ev.canPurchaseNext;
       const hasNext = Boolean(ev.nextLevel);
 
       let buyDisabledReason = '';
-      if (!hasNext) {
-        buyDisabledReason = 'Maximum level reached';
-      } else if (ev.isExcluded) {
-        buyDisabledReason = 'Locked out by mutually exclusive choice';
-      } else if (ev.currentLevel === 0 && !ev.prereqsMet) {
-        buyDisabledReason = 'Prerequisites not met';
-      } else if (state.availableGold < ev.nextCost) {
-        buyDisabledReason = `Need ${formatGold(ev.nextCost - state.availableGold, currency)} more`;
+      if (hasNext) {
+        if (ev.isExcluded) buyDisabledReason = 'Locked out by mutually exclusive choice';
+        else if (ev.currentLevel === 0 && !ev.prereqsMet) buyDisabledReason = 'Prerequisites not met';
+        else if (state.availableGold < ev.nextCost) {
+          buyDisabledReason = `Need ${formatGold(ev.nextCost - state.availableGold, currency)} more`;
+        }
       }
 
       const visOptions = ['visible', 'mystery', 'hidden']
@@ -247,49 +250,34 @@
       dmFooterHtml = `
         <div class="dm-action-box">
           <div class="dm-action-header">
-            <span>${canEditStructure ? 'Admin &amp; DM Controls' : 'DM Controls'}</span>
-            ${canEditStructure ? `<span class="dm-coords-chip">(${node.x}, ${node.y})</span>` : ''}
+            <span>DM Controls</span>
           </div>
 
           ${
             hasNext
               ? `<button type="button" class="btn btn--primary btn--full" data-action="purchase-next" data-node-id="${escapeHtml(
                   node.id
-                )}" ${canBuy ? '' : 'disabled'}>
+                )}" ${ev.canPurchaseNext ? '' : 'disabled'}>
                   ${ST.Icons.render('coins', 15)}
                   <span>Purchase Level ${nextRank} (${escapeHtml(formatGold(ev.nextCost, currency))})</span>
                 </button>`
               : `<div class="dm-maxed-banner">${ST.Icons.render('check', 15)} All levels purchased</div>`
           }
 
-          ${
-            buyDisabledReason && hasNext
-              ? `<div class="dm-hint-line">${escapeHtml(buyDisabledReason)}</div>`
-              : ''
-          }
+          ${buyDisabledReason ? `<div class="dm-hint-line">${escapeHtml(buyDisabledReason)}</div>` : ''}
 
-          <div class="dm-override-row">
-            ${
-              hasNext
-                ? `<button type="button" class="btn btn--ghost btn--sm" data-action="grant-free" data-node-id="${escapeHtml(
-                    node.id
-                  )}" title="Unlock next level at 0 gold (bypasses gold & prereqs)">
-                    ${ST.Icons.render('gift', 14)}
-                    <span>Grant Free</span>
-                  </button>`
-                : ''
-            }
-            ${
-              ev.currentLevel > 0
-                ? `<button type="button" class="btn btn--ghost btn--sm btn--danger-subtle" data-action="undo-level" data-node-id="${escapeHtml(
+          ${
+            ev.currentLevel > 0
+              ? `<div class="dm-override-row">
+                  <button type="button" class="btn btn--ghost btn--sm btn--danger-subtle" data-action="undo-level" data-node-id="${escapeHtml(
                     node.id
                   )}" title="DM-only undo for misclicks (refunds gold)">
                     ${ST.Icons.render('rotate-ccw', 14)}
                     <span>Undo Lv ${ev.currentLevel}</span>
-                  </button>`
-                : ''
-            }
-          </div>
+                  </button>
+                </div>`
+              : ''
+          }
 
           <div class="dm-vis-row">
             <span class="dm-vis-label">Player Visibility</span>
@@ -300,26 +288,12 @@
     }
 
     container.innerHTML = `
-      <div class="drawer-header">
-        <div class="drawer-title-group">
-          <div class="drawer-icon drawer-icon--${isMystery ? 'mystery' : ev.status}">${headerIcon}</div>
-          <div>
-            <h2 class="drawer-title">${escapeHtml(headerTitle)}</h2>
-          </div>
-        </div>
-        <button type="button" class="icon-btn" data-action="close-drawer" aria-label="Close panel">
-          ${ST.Icons.render('x', 18)}
-        </button>
-      </div>
+      ${drawerHeaderHtml(headerIcon, isMystery ? 'mystery' : ev.status, '', headerTitle)}
 
       <div class="drawer-body">
         <div class="drawer-status-row">
           <span class="status-pill ${badge.cls}">${escapeHtml(badge.label)}</span>
-          ${
-            !isMystery && ev.currentLevel > 0
-              ? `<span class="permanent-note">Permanent</span>`
-              : ''
-          }
+          ${!isMystery && ev.currentLevel > 0 ? `<span class="permanent-note">Permanent</span>` : ''}
         </div>
 
         ${prereqHtml}
@@ -332,8 +306,10 @@
   }
 
   function renderActivePerksDrawer(container, state, evalResult) {
+    const { escapeHtml, formatGold } = ST.Util;
     const currency = state.currencyName || 'gp';
     const perks = evalResult.activePerks;
+    const unlockedCount = evalResult.stats.unlockedNodesCount;
 
     const listHtml =
       perks.length === 0
@@ -362,32 +338,27 @@
             .join('');
 
     container.innerHTML = `
-      <div class="drawer-header">
-        <div class="drawer-title-group">
-          <div class="drawer-icon drawer-icon--affordable">${ST.Icons.render('list', 20)}</div>
-          <div>
-            <div class="drawer-category">Party Overview</div>
-            <h2 class="drawer-title">Active Perks</h2>
-          </div>
-        </div>
-        <button type="button" class="icon-btn" data-action="close-drawer" aria-label="Close panel">
-          ${ST.Icons.render('x', 18)}
-        </button>
-      </div>
+      ${drawerHeaderHtml(ST.Icons.render('list', 20), 'affordable', 'Party Overview', 'Active Perks')}
 
       <div class="drawer-body">
         <div class="stats-grid">
           <div class="stat-tile">
             <div class="stat-label">Unlocked</div>
-            <div class="stat-val">${evalResult.stats.unlockedNodesCount} <span class="stat-sub">perks</span></div>
+            <div class="stat-val">${unlockedCount} <span class="stat-sub">${
+      unlockedCount === 1 ? 'perk' : 'perks'
+    }</span></div>
           </div>
           <div class="stat-tile">
             <div class="stat-label">Total Ranks</div>
-            <div class="stat-val">${evalResult.stats.totalRanksPurchased} <span class="stat-sub">/ ${evalResult.stats.totalRanksPossible}</span></div>
+            <div class="stat-val">${evalResult.stats.totalRanksPurchased} <span class="stat-sub">/ ${
+      evalResult.stats.totalRanksPossible
+    }</span></div>
           </div>
           <div class="stat-tile">
             <div class="stat-label">Available</div>
-            <div class="stat-val stat-val--amber">${escapeHtml(formatGold(state.availableGold, currency))}</div>
+            <div class="stat-val stat-val--amber">${escapeHtml(
+              formatGold(state.availableGold, currency)
+            )}</div>
           </div>
           <div class="stat-tile">
             <div class="stat-label">Spent</div>
@@ -404,6 +375,7 @@
   }
 
   function renderHistoryDrawer(container, state, evalResult) {
+    const { escapeHtml, formatGold } = ST.Util;
     const currency = state.currencyName || 'gp';
     const items = (state.history || []).filter((evt) => {
       if (!evt.nodeId || !evalResult) return true;
@@ -424,64 +396,61 @@
                 iconName = 'sparkles';
                 tone = 'amber';
                 if (typeof evt.cost === 'number') {
-                  deltaLabel = `-${evt.cost.toLocaleString()} ${currency}`;
+                  deltaLabel = `-${formatGold(evt.cost, currency)}`;
                 }
-              } else if (evt.type === 'grant') {
-                iconName = 'gift';
-                tone = 'emerald';
-                deltaLabel = 'Free';
               } else if (evt.type === 'undo') {
                 iconName = 'rotate-ccw';
                 tone = 'rose';
                 if (typeof evt.delta === 'number' && evt.delta > 0) {
-                  deltaLabel = `+${evt.delta.toLocaleString()} ${currency}`;
+                  deltaLabel = `+${formatGold(evt.delta, currency)}`;
                 }
               } else if (evt.type === 'gold') {
                 iconName = 'coins';
                 tone = evt.delta >= 0 ? 'emerald' : 'rose';
                 if (typeof evt.delta === 'number') {
-                  deltaLabel = `${evt.delta >= 0 ? '+' : ''}${evt.delta.toLocaleString()} ${currency}`;
+                  deltaLabel = `${evt.delta >= 0 ? '+' : ''}${formatGold(evt.delta, currency)}`;
                 }
               }
 
-              const clickable = evt.nodeId ? ` data-jump-node="${escapeHtml(evt.nodeId)}"` : '';
-              return `
-                <div class="history-item ${evt.nodeId ? 'is-clickable' : ''}"${clickable}>
-                  <div class="history-icon history-icon--${tone}">${ST.Icons.render(iconName, 15)}</div>
-                  <div class="history-content">
-                    <div class="history-summary">${escapeHtml(evt.summary)}</div>
-                    <div class="history-meta">
-                      <span>${escapeHtml(formatTimestamp(evt.timestamp))}</span>
-                      ${
-                        typeof evt.availableAfter === 'number'
-                          ? `<span>Bal: ${escapeHtml(formatGold(evt.availableAfter, currency))}</span>`
-                          : ''
-                      }
-                    </div>
+              const canJump = Boolean(
+                evt.nodeId && evalResult && evalResult.evaluatedMap.has(evt.nodeId)
+              );
+              const inner = `
+                <div class="history-icon history-icon--${tone}">${ST.Icons.render(iconName, 15)}</div>
+                <div class="history-content">
+                  <div class="history-summary">${escapeHtml(evt.summary)}</div>
+                  <div class="history-meta">
+                    <span>${escapeHtml(formatTimestamp(evt.timestamp))}</span>
+                    ${
+                      typeof evt.availableAfter === 'number'
+                        ? `<span>Bal: ${escapeHtml(formatGold(evt.availableAfter, currency))}</span>`
+                        : ''
+                    }
                   </div>
-                  ${
-                    deltaLabel
-                      ? `<span class="history-delta history-delta--${tone}">${escapeHtml(deltaLabel)}</span>`
-                      : ''
-                  }
                 </div>
+                ${
+                  deltaLabel
+                    ? `<span class="history-delta history-delta--${tone}">${escapeHtml(deltaLabel)}</span>`
+                    : ''
+                }
               `;
+
+              if (canJump) {
+                return `<button type="button" class="history-item is-clickable" data-jump-node="${escapeHtml(
+                  evt.nodeId
+                )}">${inner}</button>`;
+              }
+              return `<div class="history-item">${inner}</div>`;
             })
             .join('');
 
     container.innerHTML = `
-      <div class="drawer-header">
-        <div class="drawer-title-group">
-          <div class="drawer-icon drawer-icon--available">${ST.Icons.render('history', 20)}</div>
-          <div>
-            <div class="drawer-category">Campaign Ledger</div>
-            <h2 class="drawer-title">Purchase & Gold History</h2>
-          </div>
-        </div>
-        <button type="button" class="icon-btn" data-action="close-drawer" aria-label="Close panel">
-          ${ST.Icons.render('x', 18)}
-        </button>
-      </div>
+      ${drawerHeaderHtml(
+        ST.Icons.render('history', 20),
+        'available',
+        'Campaign Ledger',
+        'Purchase & Gold History'
+      )}
 
       <div class="drawer-body">
         <div class="history-list">${rows}</div>
@@ -490,6 +459,7 @@
   }
 
   function renderAdminCostsDrawer(container, state, evalResult, options) {
+    const { escapeHtml, formatGold } = ST.Util;
     const currency = state.currencyName || 'gp';
     const sortBy = (options && options.sortBy) || 'cost-desc';
     const nodes = state.nodes || [];
@@ -504,28 +474,22 @@
       const levels = node.levels || [];
       const currentLevel = ev ? ev.currentLevel : node.currentLevel || 0;
       let nodeTotal = 0;
-      let nodeRemaining = 0;
 
       levels.forEach((lvl, idx) => {
         const c = Number(lvl.cost) || 0;
         nodeTotal += c;
-        if (idx + 1 > currentLevel) {
-          nodeRemaining += c;
-        }
+        if (idx + 1 > currentLevel) remainingTotal += c;
       });
 
       grandTotal += nodeTotal;
-      remainingTotal += nodeRemaining;
       totalLevels += levels.length;
       purchasedLevels += currentLevel;
 
       return {
         node,
-        ev,
         levels,
         currentLevel,
         nodeTotal,
-        nodeRemaining,
         isExclusive: Boolean(ev && ev.exclusiveIds && ev.exclusiveIds.length > 0),
       };
     });
@@ -566,10 +530,9 @@
               const lvlPills = item.levels
                 .map((lvl, idx) => {
                   const rank = idx + 1;
-                  const paid = rank <= item.currentLevel;
-                  return `<span class="cost-lvl-pill ${paid ? 'is-paid' : ''}">Lv ${rank}: ${escapeHtml(
-                    formatGold(lvl.cost, currency)
-                  )}</span>`;
+                  return `<span class="cost-lvl-pill ${
+                    rank <= item.currentLevel ? 'is-paid' : ''
+                  }">Lv ${rank}: ${escapeHtml(formatGold(lvl.cost, currency))}</span>`;
                 })
                 .join('');
 
@@ -602,22 +565,11 @@
 
     const exclNote =
       evalResult.exclusionLinks && evalResult.exclusionLinks.length > 0
-        ? `<div class="cost-excl-note">Note: Total sums all upgrades, including mutually exclusive branches.</div>`
+        ? `<div class="cost-excl-note">Note: Totals sum all upgrades, including mutually exclusive branches.</div>`
         : '';
 
     container.innerHTML = `
-      <div class="drawer-header">
-        <div class="drawer-title-group">
-          <div class="drawer-icon drawer-icon--affordable">${ST.Icons.render('coins', 20)}</div>
-          <div>
-            <div class="drawer-category">Admin Economy Overview</div>
-            <h2 class="drawer-title">Upgrade Costs</h2>
-          </div>
-        </div>
-        <button type="button" class="icon-btn" data-action="close-drawer" aria-label="Close panel">
-          ${ST.Icons.render('x', 18)}
-        </button>
-      </div>
+      ${drawerHeaderHtml(ST.Icons.render('coins', 20), 'affordable', 'Admin Economy Overview', 'Upgrade Costs')}
 
       <div class="drawer-body">
         <div class="stats-grid">
@@ -631,7 +583,9 @@
           </div>
           <div class="stat-tile">
             <div class="stat-label">Upgrades</div>
-            <div class="stat-val">${nodes.length} <span class="stat-sub">nodes</span></div>
+            <div class="stat-val">${nodes.length} <span class="stat-sub">${
+      nodes.length === 1 ? 'node' : 'nodes'
+    }</span></div>
           </div>
           <div class="stat-tile">
             <div class="stat-label">Total Levels</div>
@@ -643,7 +597,7 @@
 
         <div class="detail-section">
           <div class="costs-sort-row">
-            <div class="detail-section-label" style="margin:0;">Per-Upgrade Breakdown</div>
+            <div class="detail-section-label">Per-Upgrade Breakdown</div>
             <div class="vis-segmented">${sortBtns}</div>
           </div>
           <div class="cost-list">${cardsHtml}</div>
