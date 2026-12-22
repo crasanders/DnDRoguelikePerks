@@ -8,7 +8,7 @@
     const ts = (offsetMin) => new Date(baseMs - offsetMin * 60000).toISOString();
     return {
       campaignName: 'The Shattered Vault',
-      subtitle: 'Permanent Roguelite Party Upgrades',
+      subtitle: 'Permanent Roguelite Party Rewards',
       currencyName: 'gp',
       availableGold: 450,
       spentGold: 350,

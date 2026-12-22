@@ -63,12 +63,12 @@
 
     function confirmDiscardIfDirty() {
       if (!isDirty()) return true;
-      return global.confirm('You have unsaved changes to this upgrade. Discard them?');
+      return global.confirm('You have unsaved changes to this reward. Discard them?');
     }
 
     function validateDraft() {
       if (!draft) return 'No node loaded.';
-      if (!String(draft.name || '').trim()) return 'Upgrade name is required.';
+      if (!String(draft.name || '').trim()) return 'Reward name is required.';
       if (!Number.isFinite(ST.Schema.parseStrictNumber(draft.x))) {
         return 'Grid X must be a valid number.';
       }
@@ -137,7 +137,7 @@
         errEl.classList.toggle('hidden', !displayErr);
       }
       if (headerNameEl && draft) {
-        headerNameEl.textContent = draft.name.trim() || 'Untitled Upgrade';
+        headerNameEl.textContent = draft.name.trim() || 'Untitled Reward';
       }
       if (headerIconEl && draft) {
         headerIconEl.innerHTML = safeIconPreview(draft.icon);
@@ -333,7 +333,7 @@
                 }">Unsaved</span>
               </div>
               <h2 id="admin-header-name" class="drawer-title">${escapeHtml(
-                draft.name.trim() || 'Untitled Upgrade'
+                draft.name.trim() || 'Untitled Reward'
               )}</h2>
             </div>
           </div>
@@ -346,13 +346,13 @@
           ${sessionHtml}
 
           <div class="admin-section">
-            <div class="detail-section-label">Upgrade Details</div>
+            <div class="detail-section-label">Reward Details</div>
             <div class="admin-stack">
               <div class="field-group">
                 <label class="field-label" for="admin-field-name">Name</label>
                 <input id="admin-field-name" type="text" class="field-input field-input--sm" data-node-field="name" value="${escapeHtml(
                   draft.name
-                )}" placeholder="Upgrade name" />
+                )}" placeholder="Reward name" />
               </div>
 
               <div class="field-group">
@@ -396,7 +396,7 @@
 
           <div class="admin-section">
             <div class="admin-section-head">
-              <div class="detail-section-label">Upgrade Levels (${draft.levels.length})</div>
+              <div class="detail-section-label">Reward Levels (${draft.levels.length})</div>
               <button type="button" class="btn btn--ghost btn--sm" data-admin-action="add-level">+ Add Level</button>
             </div>
             <div class="admin-stack">${levelsHtml}</div>

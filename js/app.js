@@ -158,7 +158,7 @@
           return false;
         }
         const scope = res.sessionChanged ? 'full' : 'definition';
-        return commitWithScope(scope, res.state, { toast: 'Upgrade saved' });
+        return commitWithScope(scope, res.state, { toast: 'Reward saved' });
       },
       async onDuplicateNode(nodeId) {
         if (!canEditStructure() || !state) return;
@@ -168,7 +168,7 @@
           return;
         }
         activeDrawer = { type: 'node', nodeId: res.nodeId };
-        const ok = await commitDefinitionState(res.state, { toast: 'Upgrade duplicated' });
+        const ok = await commitDefinitionState(res.state, { toast: 'Reward duplicated' });
         if (ok) canvas.focusNode(res.nodeId);
       },
       async onDeleteNode(nodeId) {
@@ -179,7 +179,7 @@
           return;
         }
         activeDrawer = null;
-        await commitDefinitionState(res.state, { toast: 'Upgrade deleted' });
+        await commitDefinitionState(res.state, { toast: 'Reward deleted' });
       },
     });
 
@@ -189,7 +189,7 @@
       const res = ST.Engine.createNode(state, { x, y });
       if (!res.ok) return;
       activeDrawer = { type: 'node', nodeId: res.nodeId };
-      const ok = await commitDefinitionState(res.state, { toast: 'Added new upgrade' });
+      const ok = await commitDefinitionState(res.state, { toast: 'Added new reward' });
       if (ok) {
         requestAnimationFrame(() => {
           const nameInput = drawerEl.querySelector('[data-node-field="name"]');
@@ -432,7 +432,7 @@
         closeDrawer();
       } else if (action === 'purchase-next' && nodeId && canManageSession()) {
         const res = ST.Engine.purchaseNextLevel(state, nodeId);
-        if (res.ok) commitSessionState(res.state, { toast: 'Upgrade unlocked!' });
+        if (res.ok) commitSessionState(res.state, { toast: 'Reward unlocked!' });
         else showToast(res.error, 'error');
       } else if (action === 'undo-level' && nodeId && canManageSession()) {
         const res = ST.Engine.undoLastLevel(state, nodeId);
@@ -626,7 +626,7 @@
       dmPassHint.textContent =
         storage.getMode() === 'local'
           ? `Local Mode active — default DM passphrase is "${storage.getLocalPassphraseHint()}" (configurable in config.js).`
-          : 'Session controls only (unlock/undo perks, adjust gold, toggle visibility). Verified against Firestore secrets/dm.';
+          : 'Session controls only (unlock/undo rewards, adjust gold, toggle visibility). Verified against Firestore secrets/dm.';
       dmModalEl.classList.remove('hidden');
       dmPassInput.focus();
     }
@@ -670,7 +670,7 @@
         adminSignInHint.textContent = `Local Mode active — default Admin login is ${hint.email} / ${hint.password} (configurable in config.js).`;
       } else {
         adminSignInHint.textContent =
-          'Sign in with your Firebase Admin email and password to edit upgrades, JSON, and layout.';
+          'Sign in with your Firebase Admin email and password to edit rewards, JSON, and layout.';
       }
       adminModalEl.classList.remove('hidden');
       adminEmailInput.focus();

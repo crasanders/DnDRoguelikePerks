@@ -684,7 +684,7 @@
 
         let sublineHtml = '';
         if (isMystery) {
-          const hint = node.revealRequirement || 'Undiscovered upgrade';
+          const hint = node.revealRequirement || 'Undiscovered reward';
           sublineHtml = `<span class="node-subline node-subline--muted">${escapeHtml(hint)}</span>`;
         } else if (ev.status === 'maxed') {
           sublineHtml = `<span class="node-subline node-subline--maxed">Level ${ev.maxLevel}</span>`;

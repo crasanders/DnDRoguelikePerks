@@ -159,7 +159,7 @@
           <div>
             <div class="mystery-title">${hasHint ? 'Requirement to Reveal' : 'Details Hidden'}</div>
             <p class="mystery-text">${escapeHtml(
-              hasHint ? node.revealRequirement : 'This upgrade has not been revealed yet.'
+              hasHint ? node.revealRequirement : 'This reward has not been revealed yet.'
             )}</p>
           </div>
         </div>
@@ -215,7 +215,7 @@
 
       levelsHtml = `
         <div class="detail-section">
-          <div class="detail-section-label">Upgrade Levels (${ev.currentLevel} / ${ev.maxLevel})</div>
+          <div class="detail-section-label">Reward Levels (${ev.currentLevel} / ${ev.maxLevel})</div>
           <div class="level-list">${cards}</div>
         </div>
       `;
@@ -313,7 +313,7 @@
 
     const listHtml =
       perks.length === 0
-        ? `<div class="empty-state">No party upgrades unlocked yet.</div>`
+        ? `<div class="empty-state">No party rewards unlocked yet.</div>`
         : perks
             .map(
               (p) => `
@@ -338,14 +338,14 @@
             .join('');
 
     container.innerHTML = `
-      ${drawerHeaderHtml(ST.Icons.render('list', 20), 'affordable', 'Party Overview', 'Active Perks')}
+      ${drawerHeaderHtml(ST.Icons.render('list', 20), 'affordable', 'Party Overview', 'Active Rewards')}
 
       <div class="drawer-body">
         <div class="stats-grid">
           <div class="stat-tile">
             <div class="stat-label">Unlocked</div>
             <div class="stat-val">${unlockedCount} <span class="stat-sub">${
-      unlockedCount === 1 ? 'perk' : 'perks'
+      unlockedCount === 1 ? 'reward' : 'rewards'
     }</span></div>
           </div>
           <div class="stat-tile">
@@ -385,7 +385,7 @@
 
     const rows =
       items.length === 0
-        ? `<div class="empty-state">No gold or upgrade activity logged yet.</div>`
+        ? `<div class="empty-state">No gold or reward activity logged yet.</div>`
         : items
             .map((evt) => {
               let iconName = 'coins';
@@ -515,7 +515,7 @@
 
     const cardsHtml =
       sorted.length === 0
-        ? `<div class="empty-state">No upgrades in this tree yet.</div>`
+        ? `<div class="empty-state">No rewards in this tree yet.</div>`
         : sorted
             .map((item) => {
               const pct = grandTotal > 0 ? Math.round((item.nodeTotal / grandTotal) * 1000) / 10 : 0;
@@ -565,11 +565,11 @@
 
     const exclNote =
       evalResult.exclusionLinks && evalResult.exclusionLinks.length > 0
-        ? `<div class="cost-excl-note">Note: Totals sum all upgrades, including mutually exclusive branches.</div>`
+        ? `<div class="cost-excl-note">Note: Totals sum all rewards, including mutually exclusive branches.</div>`
         : '';
 
     container.innerHTML = `
-      ${drawerHeaderHtml(ST.Icons.render('coins', 20), 'affordable', 'Admin Economy Overview', 'Upgrade Costs')}
+      ${drawerHeaderHtml(ST.Icons.render('coins', 20), 'affordable', 'Admin Economy Overview', 'Reward Costs')}
 
       <div class="drawer-body">
         <div class="stats-grid">
@@ -582,7 +582,7 @@
             <div class="stat-val">${escapeHtml(formatGold(remainingTotal, currency))}</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">Upgrades</div>
+            <div class="stat-label">Rewards</div>
             <div class="stat-val">${nodes.length} <span class="stat-sub">${
       nodes.length === 1 ? 'node' : 'nodes'
     }</span></div>
@@ -597,7 +597,7 @@
 
         <div class="detail-section">
           <div class="costs-sort-row">
-            <div class="detail-section-label">Per-Upgrade Breakdown</div>
+            <div class="detail-section-label">Per-Reward Breakdown</div>
             <div class="vis-segmented">${sortBtns}</div>
           </div>
           <div class="cost-list">${cardsHtml}</div>

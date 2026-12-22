@@ -22,10 +22,10 @@
 
   function slugify(str) {
     return (
-      String(str || 'upgrade')
+      String(str || 'reward')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'upgrade'
+        .replace(/^-+|-+$/g, '') || 'reward'
     );
   }
 

@@ -233,9 +233,9 @@
     const evalResult = evaluateTree(state, { isDmView: true });
     const ev = evalResult.evaluatedMap.get(nodeId);
     if (!ev) return { ok: false, error: 'Node not found.' };
-    if (!ev.nextLevel) return { ok: false, error: 'Upgrade is already at maximum level.' };
+    if (!ev.nextLevel) return { ok: false, error: 'Reward is already at maximum level.' };
     if (ev.isExcluded) {
-      return { ok: false, error: 'Upgrade is locked out by a mutually exclusive choice.' };
+      return { ok: false, error: 'Reward is locked out by a mutually exclusive choice.' };
     }
     if (ev.currentLevel === 0 && !ev.prereqsMet) {
       return { ok: false, error: 'Prerequisites have not been met yet.' };
@@ -409,11 +409,11 @@
     const grid = nextState.gridSize || 40;
     const rawX = pos && Number.isFinite(pos.x) ? pos.x : 200;
     const rawY = pos && Number.isFinite(pos.y) ? pos.y : 200;
-    const id = generateUniqueNodeId(nextState, 'new-upgrade');
+    const id = generateUniqueNodeId(nextState, 'new-reward');
 
     nextState.nodes.push({
       id,
-      name: 'New Upgrade',
+      name: 'New Reward',
       icon: 'sparkles',
       x: Math.round(rawX / grid) * grid,
       y: Math.round(rawY / grid) * grid,
@@ -423,7 +423,7 @@
       prerequisites: [],
       prerequisiteMode: 'all',
       exclusiveWith: [],
-      levels: [{ cost: 100, effect: 'Describe what this upgrade grants to the party.' }],
+      levels: [{ cost: 100, effect: 'Describe what this reward grants to the party.' }],
     });
 
     return { ok: true, state: nextState, nodeId: id };
@@ -439,10 +439,10 @@
 
     const existing = nextState.nodes[idx];
     const name = String(patch.name || '').trim();
-    if (!name) return { ok: false, error: 'Upgrade name cannot be empty.' };
+    if (!name) return { ok: false, error: 'Reward name cannot be empty.' };
 
     if (!Array.isArray(patch.levels) || patch.levels.length === 0) {
-      return { ok: false, error: 'An upgrade must have at least one level.' };
+      return { ok: false, error: 'A reward must have at least one level.' };
     }
 
     const cleanLevels = [];

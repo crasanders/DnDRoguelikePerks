@@ -17,9 +17,9 @@
     <header class="topbar">
       <div class="topbar-left">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/>
-            <path d="M5 21h14"/>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M2 4.5h5.2L12 16.4 16.8 4.5H22L13.9 20.5h-3.8L2 4.5z"/>
+            <path d="M9.4 4.5h5.2L12 10.8 9.4 4.5z" opacity="0.35"/>
           </svg>
         </div>
         <div class="brand-text">
@@ -60,12 +60,12 @@
       </div>
 
       <div class="topbar-right">
-        <button id="perks-btn" type="button" class="btn" title="View all active party perks">
+        <button id="perks-btn" type="button" class="btn" title="View all active party rewards">
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
             <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
           </svg>
-          <span class="hide-sm">Active Perks</span>
+          <span class="hide-sm">Active Rewards</span>
           <span id="perks-count" class="count-pill">0</span>
         </button>
 
@@ -85,7 +85,7 @@
 
         <div id="dm-toolbar" class="dm-toolbar hidden">
           <span id="role-badge" class="role-pill role-pill--dm">DM</span>
-          <button id="admin-add-node-btn" type="button" class="btn btn--primary-subtle hidden" title="Add a new upgrade node (or double-click canvas)">
+          <button id="admin-add-node-btn" type="button" class="btn btn--primary-subtle hidden" title="Add a new reward node (or double-click canvas)">
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 12h14"/><path d="M12 5v14"/>
             </svg>
@@ -100,7 +100,7 @@
             </svg>
             <span class="hide-sm">Arrange</span>
           </button>
-          <button id="admin-costs-btn" type="button" class="btn btn--ghost hidden" title="View total and per-upgrade gold cost breakdown">
+          <button id="admin-costs-btn" type="button" class="btn btn--ghost hidden" title="View total and per-reward gold cost breakdown">
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/>
             </svg>
@@ -178,7 +178,7 @@
     <div id="legend-popover" class="legend-popover hidden">
       <div class="popover-title">Status Rings</div>
       <div class="legend-row"><span class="legend-swatch legend-swatch--maxed"></span>Maxed Out</div>
-      <div class="legend-row"><span class="legend-swatch legend-swatch--partial"></span>Active / Partially Upgraded</div>
+      <div class="legend-row"><span class="legend-swatch legend-swatch--partial"></span>Active / Partially Unlocked</div>
       <div class="legend-row"><span class="legend-swatch legend-swatch--affordable"></span>Available &amp; Affordable</div>
       <div class="legend-row"><span class="legend-swatch legend-swatch--available"></span>Unlocked · Need More Gold</div>
       <div class="legend-row"><span class="legend-swatch legend-swatch--locked"></span>Locked (Prerequisites Unmet)</div>
@@ -262,7 +262,7 @@
             </div>
             <div class="field-group">
               <label for="settings-subtitle-input" class="field-label">Subtitle (optional)</label>
-              <input id="settings-subtitle-input" type="text" class="field-input" placeholder="e.g. Permanent Roguelite Party Upgrades" />
+              <input id="settings-subtitle-input" type="text" class="field-input" placeholder="e.g. Vought Rewards" />
             </div>
             <div class="admin-grid-2">
               <div class="field-group">
