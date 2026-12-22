@@ -11,12 +11,12 @@
  */
 window.SKILL_TREE_CONFIG = {
   firebase: {
-    apiKey: '',
-    authDomain: '',
-    projectId: '',
-    storageBucket: '',
-    messagingSenderId: '',
-    appId: '',
+    apiKey: "AIzaSyBumZlhP_Ou9cpA1mdQgYvBhDhuUlLhgGI",
+    authDomain: "dndperks.firebaseapp.com",
+    projectId: "dndperks",
+    storageBucket: "dndperks.firebasestorage.app",
+    messagingSenderId: "494692982886",
+    appId: "1:494692982886:web:0127d5f7ccc2c2c22a8da7"
   },
   // Firestore document ID under the `campaigns` collection (default: "main")
   campaignId: 'main',
