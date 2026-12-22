@@ -5,3 +5,6 @@ dist
 .env.*.local
 *.log
 .DS_Store
+
+# Local campaign JSON backups (keep off public GitHub)
+tomb-of-annihilation.json
