@@ -624,9 +624,7 @@
       dmPassError.textContent = '';
       dmPassInput.value = '';
       dmPassHint.textContent =
-        storage.getMode() === 'local'
-          ? `Local Mode active — default DM passphrase is "${storage.getLocalPassphraseHint()}" (configurable in config.js).`
-          : 'Session controls only (unlock/undo rewards, adjust gold, toggle visibility). Verified against Firestore secrets/dm.';
+        'Password required to enter DM mode. Unauthorized users will face consequences.';
       dmModalEl.classList.remove('hidden');
       dmPassInput.focus();
     }
